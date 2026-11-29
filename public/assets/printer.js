@@ -233,7 +233,7 @@ const Printer = (() => {
             });
 
             if(!response.ok){
-                throw new Error("Cleanter error " + response.status);
+                throw new Error(CONST_ERROR.printer.cleanterStatus(response.status));
             }
 
             const result = await response.json();
@@ -242,7 +242,7 @@ const Printer = (() => {
                 return { ok: true };
             }
 
-            return { ok: false, message: "Printer menolak: " + (result.message || result.status || "tidak diketahui") + "." };
+            return { ok: false, message: CONST_ERROR.printer.rejected(result.message || result.status || CONST_ERROR.printer.unknownReason) };
 
         }catch(error){
 
@@ -250,7 +250,7 @@ const Printer = (() => {
 
             return {
                 ok: false,
-                message: "Printer tidak terhubung. Pastikan RPP02N sudah paired lewat Bluetooth, Cleanter berjalan, dan RPP02N dipilih di Cleanter."
+                message: CONST_ERROR.printer.notConnected
             };
 
         }

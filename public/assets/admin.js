@@ -25,7 +25,7 @@
         /* Daftar belum sampai: jangan tampilkan "belum ada produk" yang menyesatkan. */
         if(menus.length === 0 && App.menuStatus !== "ready"){
 
-            $("#menuSummary").textContent = App.menuStatus === "error" ? "Menu belum bisa dimuat" : "Memuat menu…";
+            $("#menuSummary").textContent = App.menuStatus === "error" ? CONST_INFO.admin.menuLoadError : CONST_INFO.admin.menuLoading;
 
             $("#menuRows").innerHTML = App.menuStatus === "error"
                 ? `<div class="empty">${icon("wifi-off")}Menu belum bisa dimuat. Periksa koneksi internet.
@@ -39,8 +39,8 @@
         const hiddenCount = menus.filter(m => m.tersembunyi).length;
 
         $("#menuSummary").textContent =
-            `Total terdapat ${menus.length} produk & ${cats.length} kategori` +
-            (hiddenCount ? ` · ${hiddenCount} disembunyikan dari kasir` : "");
+            CONST_INFO.admin.menuSummary(menus.length, cats.length) +
+            (hiddenCount ? CONST_INFO.admin.menuSummaryHidden(hiddenCount) : "");
 
         /* Filter kategori: pertahankan pilihan kalau masih ada. */
         if(menuCategory && !cats.includes(menuCategory)){
@@ -60,7 +60,7 @@
         if(list.length === 0){
 
             $("#menuRows").innerHTML = `<div class="empty">${icon(menus.length ? "search" : "package")}
-                ${menus.length ? "Tidak ada produk yang cocok." : "Belum ada produk. Tambah produk pertama."}</div>`;
+                ${menus.length ? CONST_INFO.admin.noMatch : CONST_INFO.admin.noProducts}</div>`;
 
             return;
 
@@ -152,7 +152,7 @@
         try{
             const updated = await api("/api/menu/" + id, { method: "PUT", body: { unggulan: !menu.unggulan } });
             replaceMenu(updated);
-            toast(updated.unggulan ? `${updated.nama} jadi Best Seller` : `${updated.nama} bukan Best Seller lagi`);
+            toast(updated.unggulan ? CONST_SUCCESS.admin.featuredOn(updated.nama) : CONST_SUCCESS.admin.featuredOff(updated.nama));
         }catch(error){
             toast(error.message, "error");
             button.disabled = false;
@@ -170,7 +170,7 @@
         try{
             const updated = await api("/api/menu/" + id, { method: "PUT", body: { tersembunyi: !menu.tersembunyi } });
             replaceMenu(updated);
-            toast(updated.tersembunyi ? `${updated.nama} disembunyikan dari kasir` : `${updated.nama} tampil lagi di kasir`);
+            toast(updated.tersembunyi ? CONST_SUCCESS.admin.hidden(updated.nama) : CONST_SUCCESS.admin.shown(updated.nama));
         }catch(error){
             toast(error.message, "error");
             button.disabled = false;
@@ -196,7 +196,7 @@
         const missing = hasVariants(m) ? m.varian.filter(v => !v.hargaGrab).length : (m.hargaGrab ? 0 : 1);
 
         if(missing){
-            return `<span class="row-sub no-grab">${icon("bike", "i-sm")} ${hasVariants(m) ? `Harga Grab belum diisi untuk ${missing} varian` : "Belum ada harga Grab"}</span>`;
+            return `<span class="row-sub no-grab">${icon("bike", "i-sm")} ${hasVariants(m) ? CONST_INFO.admin.grabMissingVariants(missing) : CONST_INFO.admin.noGrabPrice}</span>`;
         }
 
         return `<span class="row-sub">${icon("bike", "i-sm")} Grab ${hasVariants(m) ? "mulai " + rupiah(Math.min(...m.varian.map(v => v.hargaGrab))) : rupiah(m.hargaGrab)}</span>`;
@@ -282,7 +282,7 @@
 
         select.innerHTML = all.length
             ? all.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")
-            : `<option value="" disabled selected>Belum ada kategori, buat dulu lewat "Atur kategori"</option>`;
+            : `<option value="" disabled selected>${escapeHtml(CONST_INFO.admin.noCategory)}</option>`;
 
         if(selected && all.includes(selected)){
             select.value = selected;
@@ -307,8 +307,8 @@
         /* Saran +25% sebagai patokan; pemilik membulatkan sendiri. */
         const base = parseNumber(form.harga.value);
         $("#grabHint").textContent = base
-            ? `Saran +25%: Rp${numberFmt.format(Math.round(base * 1.25))}.`
-            : "Harga yang tampil di aplikasi Grab. Kosongkan kalau tidak dijual di Grab.";
+            ? CONST_INFO.admin.grabSuggestion(numberFmt.format(Math.round(base * 1.25)))
+            : CONST_INFO.admin.grabHint;
         $("#variantEditor").hidden = !variants;
 
     }
@@ -323,7 +323,7 @@
         /* Harga wajib kecuali produk bervarian / harga custom: arahkan kursor ke kolomnya. */
         if(!form.adaVarian.checked && !form.hargaKustom.checked && parseNumber(form.harga.value) <= 0){
             form.harga.focus();
-            return toast("Isi harga produk, atau aktifkan varian / harga custom.", "error");
+            return toast(CONST_ERROR.admin.priceRequired, "error");
         }
 
         const body = {
@@ -361,7 +361,7 @@
                  */
                 if(body.adaVarian && !menu.adaVarian){
                     $("#productDialog").close();
-                    toast("Varian tidak tersimpan: server masih versi lama. Hentikan server (Ctrl+C) lalu jalankan npm start lagi.", "error");
+                    toast(CONST_ERROR.admin.variantServerOutdated, "error");
                     return;
                 }
 
@@ -374,7 +374,7 @@
                         });
                         replaceMenu(menu);
                     }catch(error){
-                        toast("Produk tersimpan, tapi foto gagal diupload: " + error.message, "error");
+                        toast(CONST_ERROR.admin.photoUploadFailed(error.message), "error");
                         $("#productDialog").close();
                         return;
                     }
@@ -382,7 +382,7 @@
                 }
 
                 $("#productDialog").close();
-                toast(editingId ? "Perubahan disimpan" : `${menu.nama} ditambahkan`);
+                toast(editingId ? CONST_SUCCESS.admin.productUpdated : CONST_SUCCESS.admin.productAdded(menu.nama));
 
             }catch(error){
 
@@ -406,9 +406,9 @@
         $("#productDialog").close();
 
         const ok = await App.confirmDialog({
-            title: `Hapus ${menu.nama}?`,
-            message: "Produk hilang dari semua perangkat kasir. Riwayat penjualan di laporan tidak terpengaruh.",
-            confirmText: "Hapus produk",
+            title: CONST_CONFIRM.admin.deleteProduct.title(menu.nama),
+            message: CONST_CONFIRM.admin.deleteProduct.message,
+            confirmText: CONST_CONFIRM.admin.deleteProduct.confirmText,
             danger: true
         });
 
@@ -419,7 +419,7 @@
         try{
             await api("/api/menu/" + menu.id, { method: "DELETE" });
             App.setMenus(App.menus.filter(m => m.id !== menu.id));
-            toast(`${menu.nama} dihapus`);
+            toast(CONST_SUCCESS.admin.productDeleted(menu.nama));
         }catch(error){
             toast(error.message, "error");
         }
@@ -450,7 +450,7 @@
                 canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
 
                 canvas.toBlob(
-                    blob => blob ? resolve(blob) : reject(new Error("Gagal mengompres gambar.")),
+                    blob => blob ? resolve(blob) : reject(new Error(CONST_ERROR.admin.imageCompressFailed)),
                     "image/jpeg",
                     quality
                 );
@@ -459,7 +459,7 @@
 
             img.onerror = () => {
                 URL.revokeObjectURL(url);
-                reject(new Error("File bukan gambar yang valid."));
+                reject(new Error(CONST_ERROR.admin.imageInvalid));
             };
 
             img.src = url;
@@ -672,7 +672,7 @@
 
         if(categoryDraft.some(c => !c.to.trim())){
             renderCategories();
-            return toast("Nama kategori tidak boleh kosong.", "error");
+            return toast(CONST_ERROR.admin.categoryNameEmpty, "error");
         }
 
         await busy($("#categorySave"), "Menyimpan…", async () => {
@@ -687,7 +687,7 @@
                 App.setMenus(data.menus, data.categories);
 
                 $("#categoryDialog").close();
-                toast("Kategori disimpan");
+                toast(CONST_SUCCESS.admin.categoriesSaved);
 
                 /* Dibuka dari form produk: perbarui pilihannya, pertahankan yang sudah dipilih. */
                 if($("#productDialog").open){
@@ -910,7 +910,7 @@
         const groups = sortGroups();
 
         if(groups.length === 0){
-            return toast("Belum ada produk untuk diurutkan.", "error");
+            return toast(CONST_ERROR.admin.nothingToSort, "error");
         }
 
         /* Pertahankan pilihan terakhir; kalau tidak ada, ikut filter kategori, lalu Best Seller. */
@@ -1015,7 +1015,7 @@
                     key: "grabCommission",
                     label: "Potongan Grab",
                     type: "percent",
-                    help: v => `Penjualan Grab tercatat sebesar harga Grab dikurangi potongan ini. Contoh: harga Grab Rp50.000 → tercatat ${rupiah(Math.round(50000 * (1 - v / 100)))}.`
+                    help: v => CONST_INFO.admin.grabCommissionHelp(rupiah(Math.round(50000 * (1 - v / 100))))
                 }
             ]
         }
@@ -1065,7 +1065,7 @@
             const valid = Number.isFinite(value) && value >= 0 && value < 100;
 
             input.classList.toggle("is-invalid", !valid);
-            $(`[data-help="${item.key}"]`).textContent = valid ? item.help(value) : "Isi angka 0 sampai 99.";
+            $(`[data-help="${item.key}"]`).textContent = valid ? item.help(value) : CONST_ERROR.admin.settingRange;
 
             if(!valid || value !== Number(App.settings[item.key])){
                 dirty = true;
@@ -1090,7 +1090,7 @@
 
             if(!Number.isFinite(value) || value < 0 || value >= 100){
                 $(`#set-${item.key}`).focus();
-                return toast(`${item.label}: isi angka 0 sampai 99.`, "error");
+                return toast(CONST_ERROR.admin.settingRangeFor(item.label), "error");
             }
 
             body[item.key] = value;
@@ -1103,7 +1103,7 @@
                 const saved = await api("/api/settings", { method: "PUT", body });
                 App.setSettings(saved);
                 renderSettings();
-                toast("Pengaturan disimpan");
+                toast(CONST_SUCCESS.admin.settingsSaved);
             }catch(error){
                 toast(error.message, "error");
             }
@@ -1122,8 +1122,8 @@
         try{
             const { passwordSet } = await api("/api/koreksi");
             $("#koreksiStatus").textContent = passwordSet
-                ? "Sudah diatur. Kasir bisa mengoreksi nota dengan password ini."
-                : "Belum diatur. Selama kosong, kasir tidak bisa mengubah atau membatalkan nota.";
+                ? CONST_INFO.admin.koreksiSet
+                : CONST_INFO.admin.koreksiUnset;
             $("#koreksiSet span").textContent = passwordSet ? "Ganti password" : "Atur password";
         }catch(error){
             $("#koreksiStatus").textContent = error.message;
@@ -1139,7 +1139,7 @@
         const password = event.target.password.value;
 
         if(password && password.length < 6){
-            return toast("Password koreksi minimal 6 karakter.", "error");
+            return toast(CONST_ERROR.admin.koreksiTooShort, "error");
         }
 
         await busy($("#koreksiSubmit"), "Menyimpan…", async () => {
@@ -1147,7 +1147,7 @@
             try{
                 await api("/api/koreksi", { method: "PUT", body: { password } });
                 $("#koreksiDialog").close();
-                toast(password ? "Password koreksi disimpan" : "Password koreksi dinonaktifkan");
+                toast(password ? CONST_SUCCESS.admin.koreksiSaved : CONST_SUCCESS.admin.koreksiDisabled);
                 loadKoreksi();
             }catch(error){
                 toast(error.message, "error");
@@ -1173,7 +1173,7 @@
 
         if(last){
             const d = new Date(last);
-            $("#backupLast").textContent = `Terakhir diunduh di perangkat ini: ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+            $("#backupLast").textContent = CONST_INFO.admin.backupLast(`${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`);
         }
 
     }
@@ -1189,7 +1189,7 @@
 
                 if(!response.ok){
                     const data = await response.json().catch(() => ({}));
-                    throw new Error(data.error || "Cadangan gagal dibuat.");
+                    throw new Error(data.error || CONST_ERROR.admin.backupFailed);
                 }
 
                 const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "")?.[1] || "broodle-cadangan.json";
@@ -1204,11 +1204,11 @@
                 try{ localStorage.setItem(BACKUP_LAST_KEY, new Date().toISOString()); }catch(e){}
                 renderBackupLast();
 
-                toast("Cadangan diunduh");
+                toast(CONST_SUCCESS.admin.backupDownloaded);
 
             }catch(error){
                 /* fetch melempar TypeError saat offline / server mati. */
-                toast(error instanceof TypeError ? "Tidak bisa terhubung ke server. Periksa koneksi internet lalu coba lagi." : error.message, "error");
+                toast(error instanceof TypeError ? CONST_ERROR.app.offline : error.message, "error");
             }
 
         });
@@ -1239,7 +1239,7 @@
             xhr.upload.onprogress = e => onProgress(e.loaded, e.lengthComputable ? e.total : file.size);
             xhr.upload.onload = onUploaded;
 
-            xhr.onerror = () => reject(new Error("Koneksi ke server terputus saat mengunggah. Periksa internet lalu coba lagi."));
+            xhr.onerror = () => reject(new Error(CONST_ERROR.admin.uploadDisconnected));
 
             xhr.onload = () => {
 
@@ -1270,19 +1270,18 @@
 
         /* Ditolak sebelum sampai ke aplikasi, biasanya batas unggah Nginx (client_max_body_size). */
         if(status === 413){
-            return `File cadangan ini ${megabytes(size)}, lebih besar dari batas unggah di server. ` +
-                `Jika server memakai Nginx, naikkan client_max_body_size untuk /api/backup/restore (lihat README, bagian Nginx), lalu coba lagi.`;
+            return CONST_ERROR.admin.restoreTooLargeForServer(megabytes(size));
         }
 
         if(status === 401){
-            return "Sesi sudah berakhir. Masuk lagi sebagai owner, lalu coba lagi.";
+            return CONST_ERROR.admin.restoreSessionExpired;
         }
 
         if(status === 502 || status === 504){
-            return "Server tidak menjawab. Muat ulang halaman untuk melihat apakah data sudah terpulihkan; jika belum, coba lagi.";
+            return CONST_ERROR.admin.restoreNoResponse;
         }
 
-        return `Pulihkan gagal (${status}).`;
+        return CONST_ERROR.admin.restoreFailed(status);
 
     }
 
@@ -1318,16 +1317,16 @@
         };
 
         foot.hidden = true;
-        set("Mengunggah file…", { percent: 0 });
+        set(CONST_INFO.admin.restoreUploadStart, { percent: 0 });
         dlg.showModal();
 
         return {
             uploading(sent, total){
                 const percent = total ? Math.min(100, (sent / total) * 100) : 0;
-                set(`Mengunggah… ${Math.floor(percent)}%`, { percent, detail: `${megabytes(sent)} dari ${megabytes(total)}` });
+                set(CONST_INFO.admin.restoreUploading(Math.floor(percent)), { percent, detail: CONST_INFO.admin.restoreUploadDetail(megabytes(sent), megabytes(total)) });
             },
             working(){
-                set("Memulihkan data di server…", { state: "working", detail: "Jangan tutup halaman ini." });
+                set(CONST_INFO.admin.restoreWorking, { state: "working", detail: CONST_INFO.admin.restoreDontClose });
             },
             done(summary){
                 stop();
@@ -1335,7 +1334,7 @@
                     `${summary.produk ?? 0} produk`, `${summary.akun ?? 0} akun`,
                     `${summary.utang ?? 0} utang`, `${summary.setoran ?? 0} setoran`, `${summary.foto ?? 0} foto`
                 ];
-                set("Data dipulihkan. Memuat ulang…", { percent: 100, state: "done", detail: parts.join(" · ") });
+                set(CONST_INFO.admin.restoreDone, { percent: 100, state: "done", detail: parts.join(" · ") });
             },
             failed(message){
                 stop();
@@ -1359,7 +1358,7 @@
         }
 
         if(file.size > MAX_BACKUP_MB * 1024 * 1024){
-            return toast(`File cadangan ini ${megabytes(file.size)}, lebih dari batas ${MAX_BACKUP_MB} MB.`, "error");
+            return toast(CONST_ERROR.admin.backupFileTooLarge(megabytes(file.size), MAX_BACKUP_MB), "error");
         }
 
         let parsed;
@@ -1367,11 +1366,11 @@
         try{
             parsed = JSON.parse(await file.text());
         }catch(error){
-            return toast("File ini bukan cadangan Broodle.", "error");
+            return toast(CONST_ERROR.backup.notBackup, "error");
         }
 
         if(parsed?.format !== "broodle-backup" || !parsed.data){
-            return toast("File ini bukan cadangan Broodle.", "error");
+            return toast(CONST_ERROR.backup.notBackup, "error");
         }
 
         const d = new Date(parsed.createdAt);
@@ -1382,10 +1381,9 @@
         parsed = null; // file besar: jangan simpan salinan kedua di memori selama mengunggah
 
         const ok = await App.confirmDialog({
-            title: "Pulihkan cadangan?",
-            message: `Cadangan ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} (${megabytes(file.size)}): ${contents}. ` +
-                `Semua data sekarang akan diganti isi cadangan ini.`,
-            confirmText: "Pulihkan",
+            title: CONST_CONFIRM.admin.restore.title,
+            message: CONST_CONFIRM.admin.restore.message(`${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`, megabytes(file.size), contents),
+            confirmText: CONST_CONFIRM.admin.restore.confirmText,
             danger: true
         });
 
@@ -1493,7 +1491,7 @@
             try{
                 await api("/api/users", { method: "POST", body: { username, password: form.password.value, role } });
                 $("#accountDialog").close();
-                toast(`Akun ${role} ${username} dibuat`);
+                toast(CONST_SUCCESS.admin.accountCreated(role, username));
                 loadAccounts();
             }catch(error){
                 toast(error.message, "error");
@@ -1513,7 +1511,7 @@
         const form = event.target;
 
         if(form.password.value !== form.confirm.value){
-            return toast("Konfirmasi password tidak sama.", "error");
+            return toast(CONST_ERROR.admin.passwordMismatch, "error");
         }
 
         await busy($("#passwordSave"), "Menyimpan...", async () => {
@@ -1523,7 +1521,7 @@
                     method: "POST", body: { password: form.password.value }
                 });
                 $("#passwordDialog").close();
-                toast(`Password ${passwordTarget} diganti`);
+                toast(CONST_SUCCESS.admin.passwordReset(passwordTarget));
             }catch(error){
                 toast(error.message, "error");
             }
@@ -1536,9 +1534,9 @@
     async function deleteAccount(username){
 
         const ok = await App.confirmDialog({
-            title: `Hapus akun ${username}?`,
-            message: "Akun ini tidak bisa login lagi. Tindakan ini tidak bisa dibatalkan.",
-            confirmText: "Hapus akun",
+            title: CONST_CONFIRM.admin.deleteAccount.title(username),
+            message: CONST_CONFIRM.admin.deleteAccount.message,
+            confirmText: CONST_CONFIRM.admin.deleteAccount.confirmText,
             danger: true
         });
 
@@ -1548,7 +1546,7 @@
 
         try{
             await api("/api/users/" + encodeURIComponent(username), { method: "DELETE" });
-            toast(`Akun ${username} dihapus`);
+            toast(CONST_SUCCESS.admin.accountDeleted(username));
             loadAccounts();
         }catch(error){
             toast(error.message, "error");
@@ -1615,7 +1613,7 @@
             event.preventDefault();
 
             if(form.newPassword.value !== form.confirm.value){
-                return toast("Konfirmasi password baru tidak sama.", "error");
+                return toast(CONST_ERROR.admin.newPasswordMismatch, "error");
             }
 
             await busy($("#profileSave"), "Menyimpan...", async () => {
@@ -1629,7 +1627,7 @@
                         }
                     });
                     dlg.close();
-                    toast("Password berhasil diganti");
+                    toast(CONST_SUCCESS.admin.ownPasswordChanged);
                 }catch(error){
                     toast(error.message, "error");
                     form.currentPassword.select();

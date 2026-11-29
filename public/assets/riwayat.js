@@ -87,7 +87,7 @@
             render();
 
             if(!data.synced){
-                toast("Google Sheets tidak bisa diambil. Nota lama mungkin belum tampil.", "error");
+                toast(CONST_ERROR.riwayat.sheetsUnavailable, "error");
             }
 
         }catch(error){
@@ -128,10 +128,10 @@
 
         if(list.length === 0){
 
-            const message = q ? `Tidak ada nota yang cocok dengan "${escapeHtml(query)}".`
-                : status !== "semua" ? "Tidak ada nota dengan status ini."
-                : isKasir() ? "Belum ada nota di setoran ini."
-                : "Tidak ada nota pada tanggal ini.";
+            const message = q ? CONST_INFO.riwayat.noMatch(escapeHtml(query))
+                : status !== "semua" ? CONST_INFO.riwayat.noStatus
+                : isKasir() ? CONST_INFO.riwayat.noneInShift
+                : CONST_INFO.riwayat.noneOnDate;
 
             $("#riwayatRows").innerHTML = `<div class="empty">${icon(q ? "search" : "receipt")}<span>${message}</span></div>`;
             $("#riwayatPager").hidden = true;
@@ -288,7 +288,7 @@
                 </details>` : ""}`;
 
             if(s.readonly && s.status === "aktif"){
-                $("#saleFoot").innerHTML = `<span class="small muted" style="align-self:center">${s.utang ? "Nota utang: lunasi atau batalkan lewat tab Utang." : "Nota lama: ubah langsung di Google Sheets."}</span>
+                $("#saleFoot").innerHTML = `<span class="small muted" style="align-self:center">${s.utang ? CONST_INFO.riwayat.debtSaleNote : CONST_INFO.riwayat.legacySaleNote}</span>
                     <button type="button" class="btn" data-close>Tutup</button>`;
                 return;
             }
@@ -375,7 +375,7 @@
             <div class="field">
                 <label class="label" for="saleCash">Uang diterima</label>
                 <input id="saleCash" class="input num" inputmode="numeric" value="${draft.cash ? numberFmt.format(draft.cash) : ""}" autocomplete="off">
-                <span id="saleChange" class="small ${cashShort ? "debt-late" : "muted"}">${cashShort ? "Uang diterima kurang dari total." : "Kembalian " + rupiah(draft.cash - total)}</span>
+                <span id="saleChange" class="small ${cashShort ? "debt-late" : "muted"}">${cashShort ? CONST_ERROR.riwayat.cashShort : "Kembalian " + rupiah(draft.cash - total)}</span>
             </div>` : ""}
 
             ${reasonField("Alasan perubahan")}
@@ -401,7 +401,7 @@
         const short = draft.metode === "Cash" && draft.cash < total;
 
         if(draft.metode === "Cash"){
-            $("#saleChange").textContent = short ? "Uang diterima kurang dari total." : "Kembalian " + rupiah(draft.cash - total);
+            $("#saleChange").textContent = short ? CONST_ERROR.riwayat.cashShort : "Kembalian " + rupiah(draft.cash - total);
             $("#saleChange").className = "small " + (short ? "debt-late" : "muted");
         }
 
@@ -457,7 +457,7 @@
         const alasan = approving ? reason : form.alasan.value.trim();
 
         if(!alasan){
-            return toast("Isi alasannya.", "error");
+            return toast(CONST_ERROR.riwayat.reasonRequired, "error");
         }
 
         const before = current;
@@ -470,7 +470,7 @@
             const total = draft.qty.reduce((sum, n, i) => sum + n * current.items[i].harga, 0);
 
             if(total <= 0){
-                return toast("Nota harus punya minimal satu item. Untuk menghapus semuanya, batalkan nota.", "error");
+                return toast(CONST_ERROR.riwayat.minOneItem, "error");
             }
 
             body = { ...body, qty: draft.qty, pembayaran: draft.metode, cashReceived: draft.metode === "Cash" ? draft.cash : 0 };
@@ -498,7 +498,7 @@
 
             if(!form.secret.value){
                 form.secret.focus();
-                return toast("Isi password koreksi.", "error");
+                return toast(CONST_ERROR.riwayat.koreksiRequired, "error");
             }
 
             body.password = form.secret.value;
@@ -529,7 +529,7 @@
 
                 App.emit("sale-corrected", { before, after: cancelling ? null : sale });
 
-                toast(cancelling ? `Nota ${sale.nota} dibatalkan` : `Nota ${sale.nota} diubah`);
+                toast(cancelling ? CONST_SUCCESS.riwayat.cancelled(sale.nota) : CONST_SUCCESS.riwayat.edited(sale.nota));
 
                 if(!cancelling){
                     offerReprint(sale);
@@ -554,9 +554,9 @@
     async function offerReprint(sale){
 
         const ok = await App.confirmDialog({
-            title: "Cetak nota yang sudah diubah?",
-            message: `Nota ${sale.nota} sekarang ${rupiah(sale.total)}. Cetak ulang supaya nota pelanggan sama dengan catatan.`,
-            confirmText: "Cetak"
+            title: CONST_CONFIRM.riwayat.printEdited.title,
+            message: CONST_CONFIRM.riwayat.printEdited.message(sale.nota, rupiah(sale.total)),
+            confirmText: CONST_CONFIRM.riwayat.printEdited.confirmText
         });
 
         if(ok){
@@ -570,7 +570,7 @@
 
         const result = await Printer.send(Printer.saleReceipt({ ...current, reprint: true }));
 
-        toast(result.ok ? "Nota dicetak" : result.message, result.ok ? "ok" : "error");
+        toast(result.ok ? CONST_SUCCESS.riwayat.printed : result.message, result.ok ? "ok" : "error");
 
     }
 

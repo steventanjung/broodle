@@ -13,12 +13,13 @@ const fs   = require("node:fs");
 const path = require("node:path");
 
 const { DATA_DIR, normalizeRole } = require("./auth.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const FORMAT  = "broodle-backup";
 const VERSION = 1;
 
-const FILES = ["users.json", "menus.json", "debts.json", "shifts.json", "settings.json", "sales.json"];
+const FILES = ["users.json", "menus.json", "debts.json", "shifts.json", "settings.json", "sales.json", "drafts.json"];
 
 const PHOTO_NAME = /^[\w-]{1,80}\.jpg$/;
 const SAFETY_DIR = path.join(DATA_DIR, "backups");
@@ -80,20 +81,20 @@ function summarize(data){
 function validate(backup){
 
     if(!isObject(backup) || backup.format !== FORMAT){
-        return "File ini bukan cadangan Broodle.";
+        return CONST_ERROR.backup.notBackup;
     }
 
     if(backup.version > VERSION){
-        return "Cadangan ini dibuat versi aplikasi yang lebih baru. Perbarui aplikasi dulu.";
+        return CONST_ERROR.backup.newerVersion;
     }
 
     if(!isObject(backup.data)){
-        return "Isi cadangan rusak.";
+        return CONST_ERROR.backup.corrupt;
     }
 
     for(const [name, value] of Object.entries(backup.data)){
         if(!FILES.includes(name) || !isObject(value)){
-            return "Isi cadangan rusak.";
+            return CONST_ERROR.backup.corrupt;
         }
     }
 
@@ -101,12 +102,12 @@ function validate(backup){
     const users = backup.data["users.json"]?.users;
 
     if(!Array.isArray(users) || !users.some(u => isObject(u) && u.username && normalizeRole(u.role) === "owner")){
-        return "Cadangan tidak berisi akun owner, tidak bisa dipulihkan.";
+        return CONST_ERROR.backup.noOwner;
     }
 
     for(const [name, b64] of Object.entries(backup.photos || {})){
         if(!PHOTO_NAME.test(name) || typeof b64 !== "string"){
-            return "Foto di cadangan rusak.";
+            return CONST_ERROR.backup.photoCorrupt;
         }
     }
 

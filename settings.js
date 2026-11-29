@@ -9,6 +9,7 @@ const fs   = require("node:fs");
 const path = require("node:path");
 
 const { DATA_DIR } = require("./auth.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
@@ -49,7 +50,7 @@ function update(input){
         const def = SCHEMA[key];
 
         if(!def){
-            return { ok: false, error: `Pengaturan "${key}" tidak dikenal.` };
+            return { ok: false, error: CONST_ERROR.settings.unknownKey(key) };
         }
 
         if(def.type === "number"){
@@ -57,7 +58,7 @@ function update(input){
             const n = Number(value);
 
             if(!Number.isFinite(n) || n < def.min || n > def.max){
-                return { ok: false, error: `${def.label} harus angka ${def.min} sampai ${def.max}.` };
+                return { ok: false, error: CONST_ERROR.settings.outOfRange(def.label, def.min, def.max) };
             }
 
             const factor = 10 ** (def.decimals || 0);

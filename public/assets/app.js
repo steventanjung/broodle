@@ -96,7 +96,7 @@ const App = (() => {
 
             /* Browser melempar "Failed to fetch" (Inggris, teknis) saat offline / server mati. */
             throw Object.assign(
-                new Error("Tidak bisa terhubung ke server. Periksa koneksi internet lalu coba lagi."),
+                new Error(CONST_ERROR.app.offline),
                 { network: true }
             );
 
@@ -114,9 +114,9 @@ const App = (() => {
              * Alamat API tidak dikenal = halaman sudah versi baru tapi
              * server masih versi lama (belum di-restart / di-deploy).
              */
-            const message = response.status === 404 && data.error === "Not found"
-                ? "Fitur ini belum ada di server yang sedang berjalan. Restart server (npm start) atau deploy ulang, lalu coba lagi."
-                : data.error || "Permintaan gagal (" + response.status + ").";
+            const message = response.status === 404 && data.error === CONST_ERROR.http.notFound
+                ? CONST_ERROR.app.serverOutdated
+                : data.error || CONST_ERROR.app.requestFailed(response.status);
 
             throw Object.assign(new Error(message), { status: response.status });
 
@@ -543,9 +543,9 @@ const App = (() => {
                 warned = true;
 
                 const stay = await confirmDialog({
-                    title: "Masih di sini?",
-                    message: `Demi keamanan, akun owner keluar otomatis setelah ${minutes} menit tidak aktif.`,
-                    confirmText: "Tetap masuk"
+                    title: CONST_CONFIRM.app.idle.title,
+                    message: CONST_CONFIRM.app.idle.message(minutes),
+                    confirmText: CONST_CONFIRM.app.idle.confirmText
                 });
 
                 warned = false;

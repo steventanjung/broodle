@@ -10,6 +10,8 @@ const crypto = require("node:crypto");
 const fs     = require("node:fs");
 const path   = require("node:path");
 
+const CONST_ERROR = require("./const/const_error.js");
+
 
 /*
  * Semua data runtime (akun, menu) di satu folder,
@@ -238,8 +240,7 @@ function validateUsername(username){
 
     if(!USERNAME_PATTERN.test(trimmed)){
 
-        return "Username 3-32 karakter, huruf/angka/" +
-            "titik/strip/underscore saja.";
+        return CONST_ERROR.auth.usernameFormat;
 
     }
 
@@ -255,7 +256,7 @@ function validatePassword(password){
         password.length < MIN_PASSWORD_LENGTH
     ){
 
-        return `Password minimal ${MIN_PASSWORD_LENGTH} karakter.`;
+        return CONST_ERROR.auth.passwordTooShort(MIN_PASSWORD_LENGTH);
 
     }
 
@@ -292,9 +293,7 @@ function createUser(username, password, role){
     if(!ROLES.includes(role)){
         return {
             ok:false,
-            error:
-                "Role harus salah satu: " +
-                ROLES.join(", ")
+            error: CONST_ERROR.auth.roleInvalid(ROLES)
         };
     }
 
@@ -357,15 +356,14 @@ function removeUser(username){
     if(!target){
         return {
             ok:false,
-            error:`Akun "${username}" tidak ditemukan.`
+            error: CONST_ERROR.auth.userNotFound(username)
         };
     }
 
     if(wouldRemoveLastOwner(users, target.username)){
         return {
             ok:false,
-            error:
-                "Tidak boleh menghapus owner terakhir."
+            error: CONST_ERROR.auth.lastOwner
         };
     }
 
@@ -395,7 +393,7 @@ function renameUser(username, newUsername){
     if(!target){
         return {
             ok:false,
-            error:`Akun "${username}" tidak ditemukan.`
+            error: CONST_ERROR.auth.userNotFound(username)
         };
     }
 
@@ -414,7 +412,7 @@ function renameUser(username, newUsername){
     if(taken && taken.username !== target.username){
         return {
             ok:false,
-            error:`Akun "${trimmed}" sudah ada.`
+            error: CONST_ERROR.auth.userExists(trimmed)
         };
     }
 
@@ -436,7 +434,7 @@ function resetPassword(username, newPassword){
     if(!target){
         return {
             ok:false,
-            error:`Akun "${username}" tidak ditemukan.`
+            error: CONST_ERROR.auth.userNotFound(username)
         };
     }
 
@@ -481,14 +479,14 @@ async function changePassword(username, currentPassword, newPassword){
         return {
             ok:false,
             wrongCurrent:true,
-            error:"Password saat ini salah."
+            error: CONST_ERROR.auth.currentPasswordWrong
         };
     }
 
     if(currentPassword === newPassword){
         return {
             ok:false,
-            error:"Password baru harus berbeda dari yang lama."
+            error: CONST_ERROR.auth.samePassword
         };
     }
 

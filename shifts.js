@@ -12,6 +12,7 @@ const fs   = require("node:fs");
 const path = require("node:path");
 
 const auth = require("./auth.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const SHIFT_FILE = path.join(auth.DATA_DIR, "shifts.json");
@@ -43,7 +44,7 @@ function load(){
     }catch(error){
 
         if(error.code !== "ENOENT"){
-            throw new Error("shifts.json tidak bisa dibaca: " + error.message);
+            throw new Error(CONST_ERROR.shifts.fileUnreadable(error.message));
         }
 
         cache = { shifts: [] };
@@ -82,7 +83,7 @@ function upsert(input, sessionUser){
     const id = String(input?.id || "");
 
     if(!ID_PATTERN.test(id)){
-        return { ok: false, error: "Setoran tidak valid." };
+        return { ok: false, error: CONST_ERROR.shifts.invalid };
     }
 
     const data = load();
@@ -95,11 +96,11 @@ function upsert(input, sessionUser){
     const modal = Number(input.modal);
 
     if(!Number.isInteger(modal) || modal < 0 || modal > MAX_AMOUNT){
-        return { ok: false, error: "Uang modal tidak valid." };
+        return { ok: false, error: CONST_ERROR.shifts.modalInvalid };
     }
 
     if(!isDate(input.openedAt)){
-        return { ok: false, error: "Waktu buka tidak valid." };
+        return { ok: false, error: CONST_ERROR.shifts.openedAtInvalid };
     }
 
     const totals = {};
@@ -109,7 +110,7 @@ function upsert(input, sessionUser){
         const n = Number(input.totals?.[key] ?? 0);
 
         if(!Number.isInteger(n) || n < 0 || n > MAX_AMOUNT){
-            return { ok: false, error: "Total setoran tidak valid." };
+            return { ok: false, error: CONST_ERROR.shifts.totalsInvalid };
         }
 
         totals[key] = n;

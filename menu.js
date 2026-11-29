@@ -13,6 +13,7 @@ const fs     = require("node:fs");
 const path   = require("node:path");
 
 const { DATA_DIR } = require("./auth.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const MENU_FILE = path.join(DATA_DIR, "menus.json");
@@ -216,7 +217,7 @@ function grabPrice(value, label){
     const n = Number(value);
 
     if(!Number.isInteger(n) || n < 0 || n > 100_000_000){
-        return { error: `Harga Grab ${label} harus angka bulat.` };
+        return { error: CONST_ERROR.menu.grabPriceNotInteger(label) };
     }
 
     return { value: n };
@@ -243,7 +244,7 @@ function sanitizeVariants(list){
     }
 
     if(list.length > MAX_VARIANTS){
-        return { error: `Maksimal ${MAX_VARIANTS} varian per produk.` };
+        return { error: CONST_ERROR.menu.tooManyVariants(MAX_VARIANTS) };
     }
 
     const seen = new Set();
@@ -255,11 +256,11 @@ function sanitizeVariants(list){
         const harga = Number(item?.harga);
 
         if(!nama){
-            return { error: "Nama varian wajib diisi." };
+            return { error: CONST_ERROR.menu.variantNameRequired };
         }
 
         if(!Number.isInteger(harga) || harga <= 0 || harga > 100_000_000){
-            return { error: `Harga varian "${nama}" harus angka bulat lebih dari 0.` };
+            return { error: CONST_ERROR.menu.variantPriceInvalid(nama) };
         }
 
         const grab = grabPrice(item?.hargaGrab, `varian "${nama}"`);
@@ -271,7 +272,7 @@ function sanitizeVariants(list){
         const key = nama.toLowerCase();
 
         if(seen.has(key)){
-            return { error: `Nama varian "${nama}" dobel.` };
+            return { error: CONST_ERROR.menu.variantNameDuplicate(nama) };
         }
 
         seen.add(key);
@@ -303,7 +304,7 @@ function sanitize(input, existing){
         "Lainnya";
 
     if(!nama){
-        return { error: "Nama produk wajib diisi." };
+        return { error: CONST_ERROR.menu.productNameRequired };
     }
 
     /*
@@ -320,7 +321,7 @@ function sanitize(input, existing){
     const adaVarian = Boolean(src.adaVarian ?? base.adaVarian);
 
     if(adaVarian && variants.value.length === 0){
-        return { error: "Tambahkan minimal 1 varian, atau matikan varian." };
+        return { error: CONST_ERROR.menu.variantRequired };
     }
 
     /* Varian dan harga custom tidak dipakai bersamaan. */
@@ -334,11 +335,11 @@ function sanitize(input, existing){
             : Number(src.harga ?? base.harga ?? 0);
 
     if(!Number.isInteger(harga) || harga < 0 || harga > 100_000_000){
-        return { error: "Harga harus angka bulat 0 atau lebih." };
+        return { error: CONST_ERROR.menu.priceInvalid };
     }
 
     if(!adaVarian && !hargaKustom && harga === 0){
-        return { error: "Isi harga, atau aktifkan harga custom atau varian." };
+        return { error: CONST_ERROR.menu.priceRequired };
     }
 
     const grab = grabPrice(src.hargaGrab !== undefined ? src.hargaGrab : base.hargaGrab, "produk");
@@ -420,7 +421,7 @@ function update(id, input){
     const index = data.menus.findIndex(m => m.id === id);
 
     if(index < 0){
-        return { ok: false, error: "Produk tidak ditemukan." };
+        return { ok: false, error: CONST_ERROR.menu.productNotFound };
     }
 
     const result = sanitize(input, data.menus[index]);
@@ -459,7 +460,7 @@ function update(id, input){
 function saveCategories(input){
 
     if(!Array.isArray(input) || input.length > 100){
-        return { ok: false, error: "Daftar kategori tidak valid." };
+        return { ok: false, error: CONST_ERROR.menu.categoryListInvalid };
     }
 
     const data = load();
@@ -472,11 +473,11 @@ function saveCategories(input){
         const to = String(item?.to ?? "").trim().slice(0, 30);
 
         if(from !== null && !data.categories.includes(from)){
-            return { ok: false, error: `Kategori "${from}" tidak ditemukan. Muat ulang halaman.` };
+            return { ok: false, error: CONST_ERROR.menu.categoryNotFound(from) };
         }
 
         if(!to){
-            return { ok: false, error: "Nama kategori tidak boleh kosong." };
+            return { ok: false, error: CONST_ERROR.menu.categoryNameEmpty };
         }
 
         if(from !== null){
@@ -494,11 +495,11 @@ function saveCategories(input){
 
     if(stillUsed){
         const count = data.menus.filter(m => m.kategori === stillUsed).length;
-        return { ok: false, error: `Kategori "${stillUsed}" masih dipakai ${count} produk. Pindahkan atau gabungkan dulu.` };
+        return { ok: false, error: CONST_ERROR.menu.categoryInUse(stillUsed, count) };
     }
 
     if(order.length === 0){
-        return { ok: false, error: "Minimal harus ada satu kategori." };
+        return { ok: false, error: CONST_ERROR.menu.categoryMinOne };
     }
 
     /* Penggabungan tidak peka huruf besar/kecil: pakai ejaan yang tampil pertama. */
@@ -548,11 +549,11 @@ function sort(ids, { featured = false } = {}){
 
     if(!Array.isArray(ids) || ids.length === 0 || ids.length > data.menus.length ||
        new Set(ids).size !== ids.length){
-        return { ok: false, error: "Daftar urutan tidak valid." };
+        return { ok: false, error: CONST_ERROR.menu.orderListInvalid };
     }
 
     if(ids.some(id => !byId.has(id))){
-        return { ok: false, error: "Ada produk yang sudah berubah. Muat ulang halaman." };
+        return { ok: false, error: CONST_ERROR.menu.orderOutdated };
     }
 
     if(featured){
@@ -583,7 +584,7 @@ function remove(id){
     data.menus = data.menus.filter(m => m.id !== id);
 
     if(data.menus.length === before){
-        return { ok: false, error: "Produk tidak ditemukan." };
+        return { ok: false, error: CONST_ERROR.menu.productNotFound };
     }
 
     persist();

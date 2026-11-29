@@ -19,6 +19,7 @@ const path = require("node:path");
 
 const auth  = require("./auth.js");
 const debts = require("./debts.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const SALES_FILE = path.join(auth.DATA_DIR, "sales.json");
@@ -63,7 +64,7 @@ function load(){
 
         if(error.code !== "ENOENT"){
             /* File rusak: jangan ditimpa diam-diam, ini catatan uang. */
-            throw new Error("sales.json tidak bisa dibaca: " + error.message);
+            throw new Error(CONST_ERROR.sales.fileUnreadable(error.message));
         }
 
         cache = { sales: [], koreksiHash: null };
@@ -372,11 +373,11 @@ function setPassword(password){
     const text = String(password ?? "");
 
     if(text.length < MIN_KOREKSI_PASSWORD){
-        return { ok: false, error: `Password koreksi minimal ${MIN_KOREKSI_PASSWORD} karakter.` };
+        return { ok: false, error: CONST_ERROR.sales.koreksiTooShort(MIN_KOREKSI_PASSWORD) };
     }
 
     if(text.length > 128){
-        return { ok: false, error: "Password koreksi terlalu panjang." };
+        return { ok: false, error: CONST_ERROR.sales.koreksiTooLong };
     }
 
     const data = load();
@@ -412,14 +413,14 @@ async function authorize(user, password){
     const hash = load().koreksiHash;
 
     if(!hash){
-        return { ok: false, status: 403, error: "Password koreksi belum diatur. Minta owner mengaturnya di Pengaturan." };
+        return { ok: false, status: 403, error: CONST_ERROR.sales.koreksiNotSet };
     }
 
     const state = fails.get(user.username);
 
     if(state && state.until > Date.now()){
         const minutes = Math.ceil((state.until - Date.now()) / 60000);
-        return { ok: false, status: 429, error: `Terlalu banyak salah password. Coba lagi ${minutes} menit lagi.` };
+        return { ok: false, status: 429, error: CONST_ERROR.sales.koreksiLocked(minutes) };
     }
 
     if(!password || !(await auth.verifyPassword(String(password), hash))){
@@ -428,7 +429,7 @@ async function authorize(user, password){
 
         fails.set(user.username, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MS : 0 });
 
-        return { ok: false, status: 403, error: "Password koreksi salah." };
+        return { ok: false, status: 403, error: CONST_ERROR.sales.koreksiWrong };
 
     }
 
@@ -462,20 +463,20 @@ function findFor(id, user){
     const sale = load().sales.find(s => s.id === id);
 
     if(!sale || (user.role === "kasir" && sale.kasir !== user.username)){
-        return { error: "Nota tidak ditemukan." };
+        return { error: CONST_ERROR.sales.notFound };
     }
 
     if(sale.status !== "aktif"){
-        return { error: "Nota ini sudah dibatalkan." };
+        return { error: CONST_ERROR.sales.alreadyCancelled };
     }
 
     if(sale.pembayaran === "Utang"){
-        return { error: "Nota utang diubah atau dibatalkan lewat tab Utang." };
+        return { error: CONST_ERROR.sales.debtSale };
     }
 
     /* Baris sheet lama tanpa transactionId: koreksinya tidak bisa diterapkan ke Laporan. */
     if(sale.id.startsWith("sheet-")){
-        return { error: "Nota lama ini tidak bisa dikoreksi dari aplikasi. Ubah langsung di Google Sheets." };
+        return { error: CONST_ERROR.sales.legacySale };
     }
 
     return { sale };
@@ -494,7 +495,7 @@ async function cancel(id, user, { password, alasan }){
     const reason = clean(alasan).slice(0, MAX_REASON);
 
     if(!reason){
-        return { ok: false, status: 400, error: "Isi alasan pembatalan." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.cancelReasonRequired };
     }
 
     const authorized = await authorize(user, password);
@@ -505,7 +506,7 @@ async function cancel(id, user, { password, alasan }){
 
     /* Cek ulang setelah menunggu scrypt: dua permintaan bersamaan tidak boleh lolos dua kali. */
     if(sale.status !== "aktif"){
-        return { ok: false, status: 400, error: "Nota ini sudah dibatalkan." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.alreadyCancelled };
     }
 
     sale.history.push({ ...snapshot(sale), aksi: "batal", oleh: user.username, alasan: reason });
@@ -535,17 +536,17 @@ async function edit(id, user, { password, alasan, qty, pembayaran, cashReceived 
     }
 
     if(!view(sale).editable){
-        return { ok: false, status: 400, error: "Nota Grab atau bayar 2 metode tidak bisa diubah. Batalkan lalu catat ulang." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.notEditable };
     }
 
     const reason = clean(alasan).slice(0, MAX_REASON);
 
     if(!reason){
-        return { ok: false, status: 400, error: "Isi alasan perubahan." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.editReasonRequired };
     }
 
     if(!Array.isArray(qty) || qty.length !== sale.items.length){
-        return { ok: false, status: 400, error: "Data item tidak cocok dengan nota." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.itemsMismatch };
     }
 
     const items = [];
@@ -555,7 +556,7 @@ async function edit(id, user, { password, alasan, qty, pembayaran, cashReceived 
         const n = Number(qty[i]);
 
         if(!Number.isInteger(n) || n < 0 || n > MAX_QTY){
-            return { ok: false, status: 400, error: "Jumlah item tidak valid." };
+            return { ok: false, status: 400, error: CONST_ERROR.sales.qtyInvalid };
         }
 
         if(n > 0){
@@ -566,19 +567,19 @@ async function edit(id, user, { password, alasan, qty, pembayaran, cashReceived 
     }
 
     if(items.length === 0){
-        return { ok: false, status: 400, error: "Nota harus punya minimal satu item. Untuk menghapus semuanya, batalkan nota." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.minOneItem };
     }
 
     const metode = clean(pembayaran) || sale.pembayaran;
 
     if(!METHODS.includes(metode)){
-        return { ok: false, status: 400, error: "Metode pembayaran tidak valid." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.methodInvalid };
     }
 
     const total = items.reduce((sum, i) => sum + i.subtotal, 0);
 
     if(total > MAX_AMOUNT){
-        return { ok: false, status: 400, error: "Total terlalu besar." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.totalTooLarge };
     }
 
     let received = 0;
@@ -589,7 +590,7 @@ async function edit(id, user, { password, alasan, qty, pembayaran, cashReceived 
         received = Number(cashReceived);
 
         if(!Number.isInteger(received) || received < total || received > MAX_AMOUNT){
-            return { ok: false, status: 400, error: "Uang diterima kurang dari total." };
+            return { ok: false, status: 400, error: CONST_ERROR.sales.cashShort };
         }
 
         change = received - total;
@@ -603,7 +604,7 @@ async function edit(id, user, { password, alasan, qty, pembayaran, cashReceived 
     }
 
     if(sale.status !== "aktif"){
-        return { ok: false, status: 400, error: "Nota ini sudah dibatalkan." };
+        return { ok: false, status: 400, error: CONST_ERROR.sales.alreadyCancelled };
     }
 
     sale.history.push({ ...snapshot(sale), aksi: "ubah", oleh: user.username, alasan: reason });

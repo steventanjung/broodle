@@ -129,13 +129,13 @@
 
         /* doGet: { status, data } atau langsung array. */
         if(payload?.status === "error"){
-            throw new Error(payload.message || "Gagal mengambil data.");
+            throw new Error(payload.message || CONST_ERROR.report.fetchFailed);
         }
 
         const data = Array.isArray(payload) ? payload : payload?.data;
 
         if(!Array.isArray(data)){
-            throw new Error("Format data dari Google Sheets tidak valid.");
+            throw new Error(CONST_ERROR.report.badFormat);
         }
 
         return data;
@@ -498,7 +498,7 @@
         const el = $("#productChart");
 
         if(!products.length){
-            el.innerHTML = `<div class="empty">Tidak ada data.</div>`;
+            el.innerHTML = `<div class="empty">${CONST_INFO.report.noData}</div>`;
             return;
         }
 
@@ -540,7 +540,7 @@
         const total = cash + qris + transfer + debit + grab + utang;
 
         if(total <= 0){
-            el.innerHTML = `<div class="empty">Tidak ada data.</div>`;
+            el.innerHTML = `<div class="empty">${CONST_INFO.report.noData}</div>`;
             return;
         }
 
@@ -719,7 +719,7 @@
                     <td class="r num">${rupiah(t.grab || 0)}</td>
                 </tr>`;
 
-        }).join("") : `<tr><td colspan="8" class="muted">Tidak ada setoran pada rentang ini.</td></tr>`;
+        }).join("") : `<tr><td colspan="8" class="muted">${CONST_INFO.report.noShifts}</td></tr>`;
 
     }
 
@@ -901,7 +901,7 @@
             ]);
 
             shiftData = shiftResult?.shifts || [];
-            $("#reportUpdated").textContent = "Diperbarui " + (d => `${pad(d.getHours())}:${pad(d.getMinutes())}`)(new Date());
+            $("#reportUpdated").textContent = CONST_INFO.report.updated((d => `${pad(d.getHours())}:${pad(d.getMinutes())}`)(new Date()));
             render();
         }catch(error){
             setState("error", error.message);

@@ -133,7 +133,7 @@
 
         $("#shiftOpenDialog").close();
 
-        toast(`Setoran dimulai dengan modal ${rupiah(shift.modal)}`);
+        toast(CONST_SUCCESS.setoran.opened(rupiah(shift.modal)));
 
     }
 
@@ -183,7 +183,7 @@
                 <div class="shift-row"><span>${icon("qr", "i-sm")}QRIS</span><strong class="num">${rupiah(qris(s))}</strong></div>
                 <div class="shift-row"><span>${icon("bank", "i-sm")}Transfer BCA</span><strong class="num">${rupiah(transfer(s))}</strong></div>
                 <div class="shift-row"><span>${icon("card", "i-sm")}Debit</span><strong class="num">${rupiah(debit(s))}</strong></div>
-                ${s.totals.grab ? `<div class="shift-row"><span>${icon("bike", "i-sm")}Grab <span class="muted small">dicairkan Grab, di luar total</span></span><strong class="num">${rupiah(s.totals.grab)}</strong></div>` : ""}
+                <div class="shift-row"><span>${icon("bike", "i-sm")}Grab <span class="muted small">dicairkan Grab, di luar total</span></span><strong class="num">${rupiah(s.totals.grab || 0)}</strong></div>
                 <div class="shift-foot">
                     <div><span>Modal awal</span><span class="num">${rupiah(s.modal)}</span></div>
                     <div><span>Uang di laci seharusnya <span class="muted">(tunai + modal)</span></span><b class="num">${rupiah(drawer(s))}</b></div>
@@ -200,16 +200,16 @@
         const leftover = mode === "leftover";
         const waiting = unsent();
 
-        $("#shiftCloseTitle").textContent = leftover ? "Setoran sebelumnya belum ditutup" : "Tutup kasir";
+        $("#shiftCloseTitle").textContent = leftover ? CONST_CONFIRM.setoran.leftover.title : CONST_CONFIRM.setoran.close.title;
 
         $("#shiftCloseBody").innerHTML = `
             <p class="dialog-msg">${leftover
-                ? `Setoran ${shift.kasir === App.session.username ? "Anda" : `<b>${App.escapeHtml(shift.kasir)}</b>`} sejak ${dayTime(shift.openedAt)} belum ditutup. Cocokkan totalnya, lalu tutup sebelum mulai setoran baru.`
-                : "Cocokkan dengan uang di laci, mutasi QRIS / BCA, dan struk EDC sebelum keluar."}</p>
+                ? CONST_CONFIRM.setoran.leftover.message(shift.kasir === App.session.username ? CONST_CONFIRM.setoran.leftover.whoSelf : `<b>${App.escapeHtml(shift.kasir)}</b>`, dayTime(shift.openedAt))
+                : CONST_CONFIRM.setoran.close.message}</p>
             ${summaryHtml(shift)}
-            ${waiting && !leftover ? `<div class="notice notice-warn">${icon("upload")}<span>${waiting} penjualan belum terkirim. Pastikan internet tersambung sebelum keluar.</span></div>` : ""}`;
+            ${waiting && !leftover ? `<div class="notice notice-warn">${icon("upload")}<span>${CONST_INFO.setoran.unsentWarning(waiting)}</span></div>` : ""}`;
 
-        $("#shiftCloseSubmit").textContent = leftover ? "Tutup setoran ini" : "Tutup kasir & keluar";
+        $("#shiftCloseSubmit").textContent = leftover ? CONST_CONFIRM.setoran.leftover.confirmText : CONST_CONFIRM.setoran.close.confirmText;
         $("#shiftCloseCancel").hidden = leftover;
 
         $("#shiftCloseDialog").showModal();
@@ -234,7 +234,7 @@
         $("#shiftCloseDialog").close();
 
         if(closeMode === "leftover"){
-            toast("Setoran sebelumnya ditutup");
+            toast(CONST_SUCCESS.setoran.previousClosed);
             openDialog();
             return;
         }
@@ -322,14 +322,14 @@
     function renderTotalan(){
 
         if(!isOpen()){
-            $("#totalanBody").innerHTML = `<div class="empty">${icon("cash")}Belum ada setoran yang dibuka.</div>`;
+            $("#totalanBody").innerHTML = `<div class="empty">${icon("cash")}${CONST_INFO.setoran.noShift}</div>`;
             return;
         }
 
         const t = shift.totals;
 
         $("#totalanMeta").textContent =
-            `Dibuka ${clock(shift.openedAt)} · ${t.count} transaksi` + (t.utang ? ` · utang diberikan ${rupiah(t.utang)}` : "");
+            CONST_INFO.setoran.meta(clock(shift.openedAt), t.count) + (t.utang ? CONST_INFO.setoran.metaDebt(rupiah(t.utang)) : "");
 
         $("#totalanBody").innerHTML = summaryHtml(shift);
 

@@ -14,6 +14,7 @@ const fs     = require("node:fs");
 const path   = require("node:path");
 
 const { DATA_DIR } = require("./auth.js");
+const CONST_ERROR = require("./const/const_error.js");
 
 
 const DEBT_FILE = path.join(DATA_DIR, "debts.json");
@@ -58,7 +59,7 @@ function load(){
 
         if(error.code !== "ENOENT"){
             /* File rusak: jangan ditimpa diam-diam, ini catatan uang. */
-            throw new Error("debts.json tidak bisa dibaca: " + error.message);
+            throw new Error(CONST_ERROR.debts.fileUnreadable(error.message));
         }
 
         cache = { debts: [] };
@@ -123,7 +124,7 @@ const text = (value, max) => String(value ?? "").trim().slice(0, max);
 function createFromTransaction(tx, username){
 
     if(!tx || !ID_PATTERN.test(String(tx.transactionId || ""))){
-        return { ok: false, error: "Transaksi tidak valid." };
+        return { ok: false, error: CONST_ERROR.debts.transactionInvalid };
     }
 
     const data = load();
@@ -138,11 +139,11 @@ function createFromTransaction(tx, username){
     const pelanggan = text(tx.pelanggan, 60);
 
     if(!pelanggan){
-        return { ok: false, error: "Nama pelanggan wajib diisi untuk utang." };
+        return { ok: false, error: CONST_ERROR.debts.customerRequired };
     }
 
     if(!Array.isArray(tx.items) || tx.items.length === 0 || tx.items.length > 200){
-        return { ok: false, error: "Isi pesanan tidak valid." };
+        return { ok: false, error: CONST_ERROR.debts.orderInvalid };
     }
 
     const items = [];
@@ -155,7 +156,7 @@ function createFromTransaction(tx, username){
 
         if(!nama || !Number.isInteger(qty) || qty < 1 || qty > 10000 ||
            !Number.isInteger(harga) || harga < 0 || harga > 100_000_000){
-            return { ok: false, error: "Item pesanan tidak valid." };
+            return { ok: false, error: CONST_ERROR.debts.itemInvalid };
         }
 
         items.push({ nama, qty, harga, subtotal: qty * harga });
@@ -165,7 +166,7 @@ function createFromTransaction(tx, username){
     const total = items.reduce((sum, i) => sum + i.subtotal, 0);
 
     if(total <= 0){
-        return { ok: false, error: "Total utang harus lebih dari 0." };
+        return { ok: false, error: CONST_ERROR.debts.totalZero };
     }
 
     const jatuhTempo = String(tx.jatuhTempo || "");
@@ -223,13 +224,13 @@ function addPayment(id, input, username){
     const debt = data.debts.find(d => d.id === id);
 
     if(!debt){
-        return { ok: false, error: "Utang tidak ditemukan." };
+        return { ok: false, error: CONST_ERROR.debts.notFound };
     }
 
     const paymentId = String(input?.paymentId || "");
 
     if(!ID_PATTERN.test(paymentId)){
-        return { ok: false, error: "Permintaan tidak valid." };
+        return { ok: false, error: CONST_ERROR.debts.badRequest };
     }
 
     if(debt.payments.some(p => p.id === paymentId)){
@@ -237,24 +238,24 @@ function addPayment(id, input, username){
     }
 
     if(debt.void){
-        return { ok: false, error: "Utang ini sudah dibatalkan." };
+        return { ok: false, error: CONST_ERROR.debts.alreadyVoided };
     }
 
     const { sisa } = withTotals(debt);
 
     if(sisa === 0){
-        return { ok: false, error: "Utang ini sudah lunas." };
+        return { ok: false, error: CONST_ERROR.debts.alreadyPaid };
     }
 
     const jumlah = Number(input?.jumlah);
 
     if(!Number.isInteger(jumlah) || jumlah <= 0 || jumlah > MAX_AMOUNT){
-        return { ok: false, error: "Jumlah pembayaran harus angka lebih dari 0." };
+        return { ok: false, error: CONST_ERROR.debts.amountInvalid };
     }
 
     /* Utang tidak bisa dicicil: dibayar sekaligus sebesar sisanya. */
     if(jumlah !== sisa){
-        return { ok: false, error: `Utang harus dibayar lunas sekaligus: Rp${sisa.toLocaleString("id-ID")}.` };
+        return { ok: false, error: CONST_ERROR.debts.mustPayInFull(sisa) };
     }
 
     /* "Transfer" dari halaman versi lama = Transfer BCA. */
@@ -262,7 +263,7 @@ function addPayment(id, input, username){
     const metode = METHODS.includes(asked) ? asked : null;
 
     if(!metode){
-        return { ok: false, error: "Pilih metode pembayaran: Cash, QRIS, Transfer BCA, atau Debit." };
+        return { ok: false, error: CONST_ERROR.debts.methodInvalid };
     }
 
     debt.payments.push({
@@ -287,7 +288,7 @@ function voidDebt(id, alasan, username){
     const debt = data.debts.find(d => d.id === id);
 
     if(!debt){
-        return { ok: false, error: "Utang tidak ditemukan." };
+        return { ok: false, error: CONST_ERROR.debts.notFound };
     }
 
     if(debt.void){
@@ -297,7 +298,7 @@ function voidDebt(id, alasan, username){
     const reason = text(alasan, 200);
 
     if(!reason){
-        return { ok: false, error: "Tulis alasan pembatalan." };
+        return { ok: false, error: CONST_ERROR.debts.reasonRequired };
     }
 
     debt.void = { at: new Date().toISOString(), oleh: username, alasan: reason };

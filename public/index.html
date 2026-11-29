@@ -7,6 +7,10 @@
 <title>Kasir — Kukikoe</title>
 <link rel="stylesheet" href="/assets/app.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239c3d17'/%3E%3Ctext x='16' y='23' font-family='Arial' font-size='20' font-weight='700' text-anchor='middle' fill='white'%3EK%3C/text%3E%3C/svg%3E">
+<script src="/const/const_error.js" defer></script>
+<script src="/const/const_success.js" defer></script>
+<script src="/const/const_confirm.js" defer></script>
+<script src="/const/const_info.js" defer></script>
 <script src="/assets/pw.js" defer></script>
 <script src="/assets/app.js" defer></script>
 <script src="/assets/printer.js" defer></script>
@@ -111,6 +115,9 @@
                     <span id="orderCount" class="small muted">0 item</span>
                 </div>
                 <div class="toolbar">
+                    <button id="draftOpen" type="button" class="btn btn-ghost btn-sm">
+                        <svg class="i i-sm" aria-hidden="true"><use href="/assets/icons.svg#inbox"/></svg><span class="draft-label">Draft</span><span id="draftCount" class="badge badge-accent" hidden></span>
+                    </button>
                     <button id="previewReceipt" type="button" class="btn btn-ghost btn-sm" disabled>
                         <svg class="i i-sm" aria-hidden="true"><use href="/assets/icons.svg#receipt"/></svg>Lihat nota
                     </button>
@@ -236,7 +243,11 @@
                     </div>
                 </div>
 
-                <button id="payButton" type="button" class="btn btn-primary btn-lg btn-block" disabled>Bayar</button>
+                <!-- Simpan Draft: pesanan disimpan di tablet tanpa nomor nota, dibayar nanti. -->
+                <div id="payActions" class="pay-actions">
+                    <button id="draftSave" type="button" class="btn btn-lg" disabled>Simpan Draft</button>
+                    <button id="payButton" type="button" class="btn btn-primary btn-lg" disabled>Bayar</button>
+                </div>
 
                 <button id="skipPrint" type="button" class="btn btn-ghost btn-block" hidden>Lanjut tanpa cetak nota</button>
 
@@ -1148,6 +1159,18 @@
             <button id="koreksiSubmit" type="submit" class="btn btn-primary">Simpan</button>
         </div>
     </form>
+</dialog>
+
+
+<dialog id="draftDialog" class="dialog-wide" autofocus>
+    <div class="dialog-head">
+        <h2>Draft pesanan</h2>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Tutup">
+            <svg class="i" aria-hidden="true"><use href="/assets/icons.svg#x"/></svg>
+        </button>
+    </div>
+    <p id="draftStatus" class="hint draft-status"></p>
+    <div id="draftList" class="dialog-body draft-list"></div>
 </dialog>
 
 

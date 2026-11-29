@@ -27,6 +27,8 @@ const menu = require("./menu.js");
 const debts = require("./debts.js");
 const sales = require("./sales.js");
 const shifts = require("./shifts.js");
+const drafts = require("./drafts.js");
+const CONST_ERROR = require("./const/const_error.js");
 const settings = require("./settings.js");
 const backup   = require("./backup.js");
 
@@ -131,6 +133,8 @@ if(auth.loadUsers().length === 0){
 const PUBLIC_DIR  = path.join(__dirname, "public");
 const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(__dirname, "uploads");
 const PRODUCT_DIR = path.join(UPLOADS_DIR, "products");
+/* Teks pesan (const/), dipakai server dan browser. */
+const CONST_DIR   = path.join(__dirname, "const");
 
 fs.mkdirSync(PRODUCT_DIR, { recursive: true });
 
@@ -184,7 +188,7 @@ function readBody(req, limit = 1_000_000){
             size += c.length;
 
             if(size > limit){
-                reject(Object.assign(new Error("Body terlalu besar"), { status: 413 }));
+                reject(Object.assign(new Error(CONST_ERROR.http.bodyTooLarge), { status: 413 }));
                 req.destroy();
                 return;
             }
@@ -206,7 +210,7 @@ async function readJson(req){
     try{
         return JSON.parse((await readBody(req)).toString("utf8")) || {};
     }catch(error){
-        throw Object.assign(new Error("Permintaan tidak valid."), { status: error.status || 400 });
+        throw Object.assign(new Error(CONST_ERROR.http.badRequest), { status: error.status || 400 });
     }
 
 }
@@ -325,7 +329,7 @@ async function handleLogin(req, res){
     const ip = clientIp(req);
 
     if(loginBlocked(ip)){
-        return json(res, 429, { error: "Terlalu banyak percobaan. Coba lagi 10 menit." });
+        return json(res, 429, { error: CONST_ERROR.http.tooManyAttempts });
     }
 
     const payload = await readJson(req);
@@ -335,7 +339,7 @@ async function handleLogin(req, res){
     if(!user){
         recordFailure(ip);
         /* Jangan bocorkan username mana yang ada. */
-        return json(res, 401, { error: "Username atau password salah." });
+        return json(res, 401, { error: CONST_ERROR.auth.wrongLogin });
     }
 
     loginAttempts.delete(ip);
@@ -416,7 +420,7 @@ function handleUsersDelete(req, res, user, target){
 
     if(target.toLowerCase() === user.username.toLowerCase()){
         return json(res, 400, {
-            error: "Tidak bisa menghapus akun sendiri yang sedang login."
+            error: CONST_ERROR.auth.deleteSelf
         });
     }
 
@@ -464,7 +468,7 @@ async function handleChangePassword(req, res, user){
     const key = "pw:" + user.username.toLowerCase();
 
     if(loginBlocked(key)){
-        return json(res, 429, { error: "Terlalu banyak percobaan. Coba lagi 10 menit." });
+        return json(res, 429, { error: CONST_ERROR.http.tooManyAttempts });
     }
 
     const payload = await readJson(req);
@@ -546,7 +550,7 @@ async function handleBackupRestore(req, res, user){
     try{
         input = JSON.parse((await readBody(req, MAX_BACKUP_BYTES)).toString("utf8"));
     }catch(error){
-        return json(res, error.status || 400, { error: error.status === 413 ? "File cadangan terlalu besar." : "File ini bukan cadangan Broodle." });
+        return json(res, error.status || 400, { error: error.status === 413 ? CONST_ERROR.backup.tooLarge : CONST_ERROR.backup.notBackup });
     }
 
     const result = backup.restore(input, PRODUCT_DIR);
@@ -656,18 +660,18 @@ const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 async function handleMenuImage(req, res, user, id){
 
     if(!menu.find(id)){
-        return json(res, 404, { error: "Produk tidak ditemukan." });
+        return json(res, 404, { error: CONST_ERROR.menu.productNotFound });
     }
 
     if(!String(req.headers["content-type"] || "").startsWith("image/jpeg")){
-        return json(res, 400, { error: "Format harus JPEG." });
+        return json(res, 400, { error: CONST_ERROR.menu.imageNotJpeg });
     }
 
     const body = await readBody(req, MAX_IMAGE_BYTES);
 
     /* Cek magic bytes JPEG (FF D8 FF), jangan percaya header saja. */
     if(body.length < 3 || body[0] !== 0xFF || body[1] !== 0xD8 || body[2] !== 0xFF){
-        return json(res, 400, { error: "Isi file bukan JPEG yang valid." });
+        return json(res, 400, { error: CONST_ERROR.menu.imageInvalid });
     }
 
     await fs.promises.writeFile(path.join(PRODUCT_DIR, id + ".jpg"), body);
@@ -698,7 +702,7 @@ async function handleSubmit(req, res, user){
     try{
         tx = JSON.parse(body.toString("utf8"));
     }catch(error){
-        return json(res, 400, { error: "Transaksi tidak valid." });
+        return json(res, 400, { error: CONST_ERROR.sales.transactionInvalid });
     }
 
     /*
@@ -723,6 +727,14 @@ async function handleSubmit(req, res, user){
     /* Salinan di server supaya nota yang sudah lunas bisa diubah / dibatalkan. */
     if(tx){
         sales.record(tx, user.username);
+    }
+
+    /* Pesanan dari draft sudah jadi penjualan: draftnya dihapus (juga saat terkirim belakangan dari antrean offline). */
+    if(tx?.draftId){
+        const { removed } = drafts.remove(String(tx.draftId));
+        if(removed){
+            console.log(`[draft] ${removed.kode} dibayar: nota ${tx.nota} oleh ${user.username}`);
+        }
     }
 
     /* Apps Script membalas 302 ke googleusercontent, fetch mengikutinya. */
@@ -783,6 +795,57 @@ function handleShiftList(req, res){
 
 
 /* =====================================================
+   DRAFT PESANAN
+   Semua peran: simpan, buka, ubah, hapus.
+   ===================================================== */
+
+function handleDraftList(req, res){
+
+    json(res, 200, { drafts: drafts.list() });
+
+}
+
+
+async function handleDraftCreate(req, res, user){
+
+    const result = drafts.create(await readJson(req), user.username);
+
+    if(!result.ok){
+        return json(res, result.status, { error: result.error });
+    }
+
+    json(res, 200, result.draft);
+
+}
+
+
+async function handleDraftUpdate(req, res, user, id){
+
+    const result = drafts.update(id, await readJson(req), user.username);
+
+    if(!result.ok){
+        return json(res, result.status, { error: result.error });
+    }
+
+    json(res, 200, result.draft);
+
+}
+
+
+function handleDraftDelete(req, res, user, id){
+
+    const { removed } = drafts.remove(id);
+
+    if(removed){
+        console.log(`[draft] ${removed.kode} dihapus oleh ${user.username}`);
+    }
+
+    json(res, 200, { ok: true });
+
+}
+
+
+/* =====================================================
    UTANG
    Semua peran: lihat dan catat pembayaran.
    Admin & owner: membatalkan utang.
@@ -813,7 +876,7 @@ function handleDebtGet(req, res, user, id){
     const debt = debts.find(id);
 
     if(!debt){
-        return json(res, 404, { error: "Utang tidak ditemukan." });
+        return json(res, 404, { error: CONST_ERROR.debts.notFound });
     }
 
     json(res, 200, debt);
@@ -967,7 +1030,7 @@ function refreshReport(){
         const upstream = await fetch(REPORT_URL, { redirect: "follow" });
 
         if(!upstream.ok){
-            throw new Error("HTTP " + upstream.status);
+            throw new Error(CONST_ERROR.http.upstreamStatus(upstream.status));
         }
 
         const text = await upstream.text();
@@ -1018,7 +1081,7 @@ setInterval(() => {
 async function handleReport(req, res){
 
     if(await reportText(req.query.get("refresh") === "1") === null){
-        return json(res, 502, { error: "Gagal mengambil data dari Google Sheets." });
+        return json(res, 502, { error: CONST_ERROR.http.sheetsFetchFailed });
     }
 
     res.writeHead(200, {
@@ -1039,8 +1102,9 @@ async function handleReport(req, res){
 async function serveStatic(req, res, pathname){
 
     const isUpload = pathname.startsWith("/uploads/");
-    const root     = isUpload ? UPLOADS_DIR : PUBLIC_DIR;
-    const rel      = isUpload ? pathname.slice("/uploads".length) : pathname;
+    const isConst  = pathname.startsWith("/const/");
+    const root     = isUpload ? UPLOADS_DIR : isConst ? CONST_DIR : PUBLIC_DIR;
+    const rel      = isUpload ? pathname.slice("/uploads".length) : isConst ? pathname.slice("/const".length) : pathname;
     const file     = path.join(root, rel === "/" ? "/index.html" : rel);
 
     const notFound = () => {
@@ -1128,6 +1192,10 @@ const ROUTES = [
     ["POST",   /^\/api\/menu\/([\w-]{6,80})\/image$/,    handleMenuImage,          "staff"],
     ["PUT",    /^\/api\/shifts\/([\w.-]{6,80})$/,       handleShiftSave,          "user"],
     ["GET",    /^\/api\/shifts$/,                       handleShiftList,          "owner"],
+    ["GET",    /^\/api\/drafts$/,                       handleDraftList,          "user"],
+    ["POST",   /^\/api\/drafts$/,                       handleDraftCreate,        "user"],
+    ["PUT",    /^\/api\/drafts\/([\w-]{6,80})$/,        handleDraftUpdate,        "user"],
+    ["DELETE", /^\/api\/drafts\/([\w-]{6,80})$/,        handleDraftDelete,        "user"],
     ["GET",    /^\/api\/debts$/,                        handleDebtsList,          "user"],
     ["GET",    /^\/api\/debts\/([\w.-]{6,80})$/,        handleDebtGet,            "user"],
     ["POST",   /^\/api\/debts\/([\w.-]{6,80})\/payments$/, handleDebtPayment,     "user"],
@@ -1155,6 +1223,7 @@ function isPublicFile(pathname){
     return (
         pathname === "/login.html" ||
         pathname.startsWith("/assets/") ||
+        pathname.startsWith("/const/") ||
         pathname.startsWith("/images/") ||
         pathname.startsWith("/uploads/")
     );
@@ -1171,7 +1240,7 @@ async function route(req, res){
     try{
         pathname = decodeURIComponent(url.pathname);
     }catch(error){
-        return json(res, 400, { error: "URL tidak valid." });
+        return json(res, 400, { error: CONST_ERROR.http.badUrl });
     }
 
 
@@ -1182,13 +1251,13 @@ async function route(req, res){
         const candidates = ROUTES.filter(r => r[1].test(pathname));
 
         if(candidates.length === 0){
-            return json(res, 404, { error: "Not found" });
+            return json(res, 404, { error: CONST_ERROR.http.notFound });
         }
 
         const match = candidates.find(r => r[0] === req.method);
 
         if(!match){
-            return json(res, 405, { error: "Method not allowed" });
+            return json(res, 405, { error: CONST_ERROR.http.methodNotAllowed });
         }
 
         const [, pattern, handler, access] = match;
@@ -1201,11 +1270,11 @@ async function route(req, res){
             user = currentUser(req);
 
             if(!user){
-                return json(res, 401, { error: "Sesi habis. Masuk ulang.", login: "/login.html" });
+                return json(res, 401, { error: CONST_ERROR.http.sessionExpired, login: "/login.html" });
             }
 
             if(access === "owner" ? user.role !== "owner" : access === "staff" && user.role === "kasir"){
-                return json(res, 403, { error: "Akses ditolak." });
+                return json(res, 403, { error: CONST_ERROR.http.forbidden });
             }
 
             /* Ada aktivitas: perpanjang sesi. */
@@ -1275,7 +1344,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         if(!res.headersSent){
-            json(res, status, { error: status === 500 ? "Server error" : error.message });
+            json(res, status, { error: status === 500 ? CONST_ERROR.http.serverError : error.message });
         }else{
             res.end();
         }

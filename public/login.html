@@ -6,6 +6,10 @@
 <title>Masuk — Kukikoe</title>
 <link rel="stylesheet" href="/assets/app.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%239c3d17'/%3E%3Ctext x='16' y='23' font-family='Arial' font-size='20' font-weight='700' text-anchor='middle' fill='white'%3EK%3C/text%3E%3C/svg%3E">
+<script src="/const/const_error.js"></script>
+<script src="/const/const_success.js"></script>
+<script src="/const/const_confirm.js"></script>
+<script src="/const/const_info.js"></script>
 <script src="/assets/pw.js" defer></script>
 </head>
 
@@ -64,7 +68,7 @@ const button = document.getElementById("submitButton");
 
 /* Dikeluarkan otomatis karena tidak aktif (owner). */
 if(new URLSearchParams(location.search).get("expired")){
-    errorBox.textContent = "Sesi berakhir karena tidak aktif. Silakan masuk lagi.";
+    errorBox.textContent = CONST_INFO.login.sessionIdleExpired;
     errorBox.className = "info";
     errorBox.hidden = false;
 }
@@ -92,7 +96,7 @@ form.addEventListener("submit", async event => {
         const result = await response.json().catch(() => ({}));
 
         if(!response.ok){
-            throw new Error(result.error || "Gagal masuk.");
+            throw new Error(result.error || CONST_ERROR.login.failed);
         }
 
         localStorage.setItem("session", JSON.stringify(result));
@@ -104,7 +108,7 @@ form.addEventListener("submit", async event => {
 
     }catch(error){
 
-        errorBox.textContent = error.message === "Failed to fetch" ? "Tidak bisa menghubungi server." : error.message;
+        errorBox.textContent = error.message === "Failed to fetch" ? CONST_ERROR.login.cannotReachServer : error.message;
         errorBox.hidden = false;
         form.password.value = "";
         form.password.focus();

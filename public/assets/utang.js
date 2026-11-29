@@ -52,7 +52,7 @@
 
             data = await api("/api/debts");
 
-            $("#utangUpdated").textContent = "Diperbarui " + (d => `${pad(d.getHours())}:${pad(d.getMinutes())}`)(new Date());
+            $("#utangUpdated").textContent = CONST_INFO.utang.updated((d => `${pad(d.getHours())}:${pad(d.getMinutes())}`)(new Date()));
 
             render();
 
@@ -163,11 +163,11 @@
 
         if(list.length === 0 && queued.length === 0){
 
-            const message = q ? `Tidak ada utang yang cocok dengan "${escapeHtml(query)}".`
-                : status === "belum" ? "Tidak ada utang yang belum lunas."
-                : status === "lunas" ? "Belum ada utang yang lunas."
-                : status === "dibatalkan" ? "Tidak ada utang yang dibatalkan."
-                : "Belum ada utang.";
+            const message = q ? CONST_INFO.utang.noMatch(escapeHtml(query))
+                : status === "belum" ? CONST_INFO.utang.noUnpaid
+                : status === "lunas" ? CONST_INFO.utang.noPaid
+                : status === "dibatalkan" ? CONST_INFO.utang.noVoided
+                : CONST_INFO.utang.none;
 
             $("#utangRows").innerHTML = `<div class="empty">${icon(q ? "search" : "book")}${message}</div>`;
             return;
@@ -242,12 +242,12 @@
         const overdue = isOverdue(d);
 
         $("#debtTitle").textContent = d.pelanggan;
-        $("#debtMeta").textContent = `Nota ${d.nota} · ${d.tanggal} ${d.jam} · oleh ${d.createdBy}`;
+        $("#debtMeta").textContent = CONST_INFO.utang.meta(d.nota, d.tanggal, d.jam, d.createdBy);
 
         /* Kontak & jatuh tempo: satu baris teks biasa, bukan deretan label. */
         const contact = [
             d.telepon && `<a href="tel:${escapeHtml(d.telepon.replace(/[^\d+]/g, ""))}">${escapeHtml(d.telepon)}</a>`,
-            d.jatuhTempo && `<span class="${overdue ? "debt-late" : ""}">${overdue ? "Lewat jatuh tempo" : "Jatuh tempo"} ${escapeHtml(Printer.isoDate(d.jatuhTempo))}</span>`,
+            d.jatuhTempo && `<span class="${overdue ? "debt-late" : ""}">${overdue ? CONST_INFO.utang.overdue : CONST_INFO.utang.due} ${escapeHtml(Printer.isoDate(d.jatuhTempo))}</span>`,
             d.catatan && `<span>${escapeHtml(d.catatan)}</span>`
         ].filter(Boolean).join(`<span class="muted"> · </span>`);
 
@@ -340,13 +340,13 @@
                 render();
                 renderDebt();
 
-                toast(`${debt.pelanggan} lunas. Pembayaran ${rupiah(jumlah)} (${payment.metode}) dicatat`, "ok", 5000);
+                toast(CONST_SUCCESS.utang.paid(debt.pelanggan, rupiah(jumlah), payment.metode), "ok", 5000);
 
                 /* Pembayaran sudah tersimpan; cetak bukti sesudahnya. */
                 const printed = await Printer.send(Printer.paymentReceipt(debt, payment));
 
                 if(!printed.ok){
-                    toast("Pembayaran tersimpan, bukti belum tercetak. Cetak dari riwayat pembayaran. " + printed.message, "error", 8000);
+                    toast(CONST_ERROR.utang.receiptNotPrinted(printed.message), "error", 8000);
                 }
 
             }catch(error){
@@ -364,7 +364,7 @@
 
         const result = await Printer.send(content);
 
-        toast(result.ok ? label + " dicetak" : result.message, result.ok ? "ok" : "error", result.ok ? undefined : 7000);
+        toast(result.ok ? CONST_SUCCESS.utang.printed(label) : result.message, result.ok ? "ok" : "error", result.ok ? undefined : 7000);
 
     }
 
@@ -376,7 +376,7 @@
         const alasan = event.target.alasan.value.trim();
 
         if(!alasan){
-            return toast("Tulis alasan pembatalan.", "error");
+            return toast(CONST_ERROR.utang.reasonRequired, "error");
         }
 
         await busy($("#voidSubmit"), "Membatalkan…", async () => {
@@ -395,7 +395,7 @@
                 renderDebt(false);
 
                 $("#voidDialog").close();
-                toast(`Utang ${debt.pelanggan} (nota ${debt.nota}) dibatalkan`);
+                toast(CONST_SUCCESS.utang.voided(debt.pelanggan, debt.nota));
 
             }catch(error){
 
@@ -465,7 +465,7 @@
 
         $("#debtVoid").addEventListener("click", () => {
             $("#voidForm").reset();
-            $("#voidTitle").textContent = `Batalkan utang ${current.pelanggan}?`;
+            $("#voidTitle").textContent = CONST_CONFIRM.utang.void.title(current.pelanggan);
             $("#voidDialog").showModal();
         });
 

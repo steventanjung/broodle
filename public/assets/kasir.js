@@ -111,7 +111,7 @@
 
                     if(!sessionExpiredNotified){
                         sessionExpiredNotified = true;
-                        toast(`Sesi habis. ${pending.length} transaksi tersimpan dan terkirim setelah login lagi.`, "error");
+                        toast(CONST_ERROR.kasir.sessionExpiredQueued(pending.length), "error");
                     }
 
                     break;
@@ -119,7 +119,7 @@
                 }
 
                 if(!response.ok){
-                    throw new Error("Upload ke Google Sheets gagal (" + response.status + ")");
+                    throw new Error(CONST_ERROR.kasir.uploadFailed(response.status));
                 }
 
                 const sent = pending.shift();
@@ -155,6 +155,48 @@
             e.returnValue = "";
         }
     });
+
+    /* =================================================
+       DRAFT PESANAN
+       Pesanan yang belum dibayar disimpan di SERVER (semua
+       perangkat melihatnya), tanpa nomor nota dan tanpa cetak.
+       Kode draft (DRAFT-DDMMYYYY-NNN) dibuat server. Nomor nota
+       baru dibuat saat draft dibayar; penjualannya membawa
+       draftId, dan server menghapus draft saat menerimanya.
+       Salinan daftar disimpan di tablet supaya draft tetap bisa
+       dibuka & dibayar saat offline (menyimpan butuh internet).
+       ================================================= */
+
+    const DRAFT_CACHE = "draftCache";
+
+    let drafts = [];
+
+    try{
+        const saved = JSON.parse(localStorage.getItem(DRAFT_CACHE));
+        drafts = Array.isArray(saved) ? saved.filter(d => d && d.id && Array.isArray(d.lines)) : [];
+    }catch(e){}
+
+    /* Draft yang sedang dibuka di pesanan: { id, kode, updatedAt } (null = pesanan baru). */
+    let openDraftInfo = null;
+
+    let savingDraft = false;
+
+    function setDrafts(list){
+        drafts = list;
+        try{ localStorage.setItem(DRAFT_CACHE, JSON.stringify(drafts)); }catch(e){}
+        renderDraftButton();
+    }
+
+    /* Ambil daftar terbaru dari server. Offline: tetap pakai salinan terakhir. */
+    async function loadDrafts(){
+        try{
+            const result = await api("/api/drafts", { keepOn401: true });
+            setDrafts(Array.isArray(result.drafts) ? result.drafts : []);
+            return true;
+        }catch(error){
+            return false;
+        }
+    }
 
     window.addEventListener("online", syncPending);
     window.addEventListener("offline", renderStatus);
@@ -269,9 +311,9 @@
 
             $("#productGrid").innerHTML = App.menuStatus === "error"
                 ? `<div class="empty" style="grid-column:1/-1">${icon("wifi-off")}
-                        Menu belum bisa dimuat. Periksa koneksi internet.
+                        ${CONST_ERROR.kasir.menuLoadFailed}
                         <button type="button" class="btn btn-sm" data-retry-menu>${icon("refresh", "i-sm")}Coba lagi</button></div>`
-                : `<div class="loading-row" style="grid-column:1/-1"><span class="spinner" aria-hidden="true"></span>Memuat menu…</div>` +
+                : `<div class="loading-row" style="grid-column:1/-1"><span class="spinner" aria-hidden="true"></span>${CONST_INFO.kasir.menuLoading}</div>` +
                   Array.from({ length: 8 }, () => `<div class="skeleton" style="height:210px"></div>`).join("");
 
             return;
@@ -284,7 +326,7 @@
 
             $("#productGrid").innerHTML =
                 `<div class="empty" style="grid-column:1/-1">${icon(query ? "search" : "inbox")}
-                    ${query ? `Tidak ada produk "${escapeHtml(query)}"` : "Belum ada produk di kategori ini"}</div>`;
+                    ${query ? CONST_INFO.kasir.noProductSearch(escapeHtml(query)) : CONST_INFO.kasir.noProductCategory}</div>`;
 
             return;
 
@@ -367,7 +409,7 @@
             const grab = usesVariants(m) ? cheapestGrab(m) : m.hargaGrab;
             return grab
                 ? (usesVariants(m) ? icon("layers", "i-sm") + "Mulai " : "") + rupiah(grab)
-                : `<span class="no-grab">Belum ada harga Grab</span>`;
+                : `<span class="no-grab">${CONST_INFO.kasir.noGrabPrice}</span>`;
         }
 
         return usesVariants(m)
@@ -393,7 +435,7 @@
         }
 
         if(awaitingReprint){
-            toast(`Nota ${awaitingReprint.nota} sudah tercatat. Cetak ulang atau lanjut tanpa nota dulu.`, "error");
+            toast(CONST_ERROR.kasir.awaitingReprint(awaitingReprint.nota), "error");
             return true;
         }
 
@@ -496,6 +538,11 @@
 
     function cartChanged(){
 
+        /* Semua item dihapus: pesanan tidak lagi terhubung ke draft (draftnya tetap tersimpan di server). */
+        if(cart.size === 0){
+            openDraftInfo = null;
+        }
+
         renderVariantRows();
         renderLines();
         renderCardBadges();
@@ -519,12 +566,15 @@
 
         }
 
-        $("#orderLines").innerHTML = [...cart.values()].map(line => `
+        /* Pesanan dari draft: kodenya di atas daftar (kepala pesanan terlalu sempit di HP). */
+        $("#orderLines").innerHTML = (openDraftInfo
+            ? `<div class="draft-banner">${icon("inbox", "i-sm")}<span class="num">${escapeHtml(openDraftInfo.kode)}</span><span class="muted small">${CONST_INFO.kasir.draftUnpaid}</span></div>`
+            : "") + [...cart.values()].map(line => `
             <div class="line" data-key="${escapeHtml(line.key)}">
                 <span class="line-name">${escapeHtml(line.nama)}${line.varian ? ` <span class="badge">${escapeHtml(line.varian)}</span>` : ""}</span>
                 <span class="line-sub num">${isGrab() && !line.hargaGrab ? "–" : rupiah(linePrice(line) * line.qty)}</span>
                 <span class="line-meta num">
-                    ${isGrab() && !line.hargaGrab ? `<span class="no-grab">Belum ada harga Grab</span>` : rupiah(linePrice(line))}
+                    ${isGrab() && !line.hargaGrab ? `<span class="no-grab">${CONST_INFO.kasir.noGrabPrice}</span>` : rupiah(linePrice(line))}
                     ${isGrab() && line.hargaGrab ? `<span class="badge">Grab</span>` : ""}
                     ${line.custom ? `<span class="badge badge-accent">${icon("tag", "i-sm")}custom</span>` : ""}
                 </span>
@@ -585,7 +635,7 @@
                 <div class="variant-row ${qty ? "picked" : ""}" data-vid="${escapeHtml(v.id)}">
                     <div class="variant-info">
                         <span class="variant-name">${escapeHtml(v.nama)}</span>
-                        <span class="variant-price num">${isGrab() ? (v.hargaGrab ? rupiah(v.hargaGrab) + " · Grab" : "Belum ada harga Grab") : rupiah(v.harga)}</span>
+                        <span class="variant-price num">${isGrab() ? (v.hargaGrab ? rupiah(v.hargaGrab) + " · Grab" : CONST_INFO.kasir.noGrabPrice) : rupiah(v.harga)}</span>
                     </div>
                     <div class="stepper">
                         <button type="button" data-vstep="-1" aria-label="Kurangi ${escapeHtml(v.nama)}" ${qty ? "" : "disabled"}>${icon(qty === 1 ? "trash" : "minus", "i-sm")}</button>
@@ -659,11 +709,11 @@
         const note = $("#customNote").value.trim().slice(0, 80);
 
         if(harga <= 0){
-            return toast("Isi harga lebih dari 0.", "error");
+            return toast(CONST_ERROR.kasir.customPriceZero, "error");
         }
 
         if(!(qty > 0)){
-            return toast("Jumlah minimal 1.", "error");
+            return toast(CONST_ERROR.kasir.qtyMin, "error");
         }
 
         $("#customDialog").close();
@@ -772,7 +822,7 @@
 
         if(splitValue > total){
             status.classList.add("bad");
-            status.textContent = `Melebihi total ${rupiah(total)}`;
+            status.textContent = CONST_ERROR.kasir.splitOver(rupiah(total));
         }else if(!splitValid()){
             status.textContent = "";
         }else{
@@ -840,8 +890,8 @@
 
             $("#grabSection").className = "notice " + (missing.length ? "notice-warn" : "notice-info");
             $("#grabText").innerHTML = missing.length
-                ? `Harga Grab belum diisi untuk: <b>${missing.map(l => escapeHtml(l.nama + (l.varian ? " (" + l.varian + ")" : ""))).join(", ")}</b>.`
-                : `Nota memakai harga Grab. Tercatat sebagai penjualan <b class="num">${rupiah([...cart.values()].reduce((sum, l) => sum + grabNet(l.hargaGrab) * l.qty, 0))}</b> (harga Grab − ${App.settings.grabCommission}%).`;
+                ? CONST_ERROR.kasir.grabPriceMissingFor(missing.map(l => escapeHtml(l.nama + (l.varian ? " (" + l.varian + ")" : ""))).join(", "))
+                : CONST_INFO.kasir.grabNotice(rupiah([...cart.values()].reduce((sum, l) => sum + grabNet(l.hargaGrab) * l.qty, 0)), App.settings.grabCommission);
 
         }
 
@@ -884,6 +934,10 @@
         }
 
         $("#reprintNotice").hidden = !awaitingReprint;
+
+        $("#draftSave").hidden = !!awaitingReprint;
+        $("#draftSave").disabled = empty || processing || savingDraft;
+        renderDraftButton();
 
         $("#clearCart").disabled = empty || processing;
         $("#previewReceipt").disabled = empty;
@@ -947,6 +1001,8 @@
             } : {}),
             kasir: App.session?.username,
             setoran: App.shiftId || null,
+            /* Dari draft: server menghapus draft ini saat penjualan diterima. */
+            ...(openDraftInfo ? { draftId: openDraftInfo.id } : {}),
             /* Hanya untuk utang: dicatat server sebagai utang pelanggan. */
             ...(utang || {})
         };
@@ -967,20 +1023,20 @@
         const total = getTotal();
 
         if(total <= 0){
-            return toast("Belum ada produk dipilih.", "error");
+            return toast(CONST_ERROR.kasir.noProduct, "error");
         }
 
         if(split && !splitValid()){
-            return toast("Jumlah kedua metode harus pas dengan total.", "error");
+            return toast(CONST_ERROR.kasir.splitMismatch, "error");
         }
 
         if(usesMethod("cash") && cashReceived() < cashDue()){
             $("#cashInput").focus();
-            return toast(split ? "Uang tunai diterima kurang dari bagian Cash." : "Uang diterima kurang dari total.", "error");
+            return toast(split ? CONST_ERROR.kasir.splitCashShort : CONST_ERROR.kasir.cashShort, "error");
         }
 
         if(isGrab() && missingGrab().length){
-            return toast("Harga Grab belum diisi untuk sebagian produk.", "error");
+            return toast(CONST_ERROR.kasir.grabPriceMissing, "error");
         }
 
         /* Utang: minta data pelanggan dulu; dialog memanggil pay() lagi dengan datanya. */
@@ -1006,6 +1062,12 @@
         notaSeq = Number(transaction.nota.slice(6)) + 1;
         localStorage.setItem("nota", notaSeq);
         localStorage.setItem("notaDay", notaDay);
+
+        /* Pesanan dari draft sudah jadi penjualan: hilang dari daftar di tablet ini (server menghapusnya saat penjualan terkirim). */
+        if(openDraftInfo){
+            setDrafts(drafts.filter(d => d.id !== openDraftInfo.id));
+            openDraftInfo = null;
+        }
 
         /* Masuk ke total setoran kasir. */
         App.emit("sale-recorded", transaction);
@@ -1049,7 +1111,7 @@
                 processing = false;
                 awaitingReprint = transaction;
                 $("#reprintMessage").textContent =
-                    (slip.key === "minuman" ? "Nota pelanggan sudah tercetak, slip minuman belum. " : "") + result.message;
+                    (slip.key === "minuman" ? CONST_ERROR.kasir.drinkSlipNotPrinted : "") + result.message;
                 renderPayment();
                 return;
 
@@ -1065,10 +1127,11 @@
     }
 
 
-    function finish(transaction){
+    /* Pesanan kembali kosong, metode kembali ke Cash. */
+    function resetOrder(){
 
-        awaitingReprint = null;
         cart.clear();
+        openDraftInfo = null;
         payment = "cash";
         split = false;
         clearSplitAmounts();
@@ -1077,13 +1140,21 @@
         cartChanged();
         closeOrderSheet();
 
+    }
+
+
+    function finish(transaction){
+
+        awaitingReprint = null;
+        resetOrder();
+
         /* Kembalian ditampilkan lebih lama: kasir butuh angkanya setelah nota keluar. */
         if(transaction.pembayaran === "Utang"){
-            toast(`Utang nota ${transaction.nota} atas nama ${transaction.pelanggan} dicatat`, "ok", 5000);
+            toast(CONST_SUCCESS.kasir.debtRecorded(transaction.nota, transaction.pelanggan), "ok", 5000);
         }else if(transaction.change > 0){
-            toast(`Nota ${transaction.nota} selesai. Kembalian ${rupiah(transaction.change)}`, "ok", 7000);
+            toast(CONST_SUCCESS.kasir.saleDoneWithChange(transaction.nota, rupiah(transaction.change)), "ok", 7000);
         }else{
-            toast(`Nota ${transaction.nota} selesai`);
+            toast(CONST_SUCCESS.kasir.saleDone(transaction.nota));
         }
 
     }
@@ -1096,14 +1167,276 @@
         }
 
         const ok = await App.confirmDialog({
-            title: "Lanjut tanpa nota?",
-            message: `Transaksi nota ${awaitingReprint.nota} sudah tercatat. Pesanan akan ditutup tanpa mencetak nota.`,
-            confirmText: "Lanjut tanpa nota"
+            title: CONST_CONFIRM.kasir.skipPrint.title,
+            message: CONST_CONFIRM.kasir.skipPrint.message(awaitingReprint.nota),
+            confirmText: CONST_CONFIRM.kasir.skipPrint.confirmText
         });
 
         if(ok){
             finish(awaitingReprint);
         }
+
+    }
+
+
+    /* =================================================
+       DRAFT: SIMPAN, BUKA, HAPUS
+       ================================================= */
+
+    const draftTotal = d => d.lines.reduce((sum, l) => sum + l.harga * l.qty, 0);
+    const draftCount = d => d.lines.reduce((sum, l) => sum + l.qty, 0);
+
+
+    function renderDraftButton(){
+
+        $("#draftCount").hidden = drafts.length === 0;
+        $("#draftCount").textContent = drafts.length;
+
+    }
+
+
+    /*
+     * Simpan pesanan sekarang ke server: draft yang sedang dibuka
+     * diperbarui, selain itu draft baru (server memberi kodenya).
+     * Gagal (offline, draft diubah / dibayar di perangkat lain):
+     * pesanan tetap di layar.
+     */
+    async function saveDraft(){
+
+        if(cart.size === 0 || savingDraft || cartLocked()){
+            return;
+        }
+
+        const lines = [...cart.values()].map(l => ({ ...l }));
+        const count = getCount();
+
+        savingDraft = true;
+        $("#draftSave").textContent = "Menyimpan…";
+        renderPayment();
+
+        try{
+
+            const draft = openDraftInfo
+                ? await api(`/api/drafts/${encodeURIComponent(openDraftInfo.id)}`, {
+                    method: "PUT",
+                    body: { lines, updatedAt: openDraftInfo.updatedAt }
+                })
+                : await api("/api/drafts", { method: "POST", body: { lines } });
+
+            setDrafts([draft, ...drafts.filter(d => d.id !== draft.id)]);
+            resetOrder();
+
+            toast(CONST_SUCCESS.kasir.draftSaved(draft.kode, count));
+
+            loadDrafts();
+
+        }catch(error){
+
+            /* Draft sudah tidak ada di server: simpan berikutnya jadi draft baru. */
+            if(error.status === 404 && openDraftInfo){
+                setDrafts(drafts.filter(d => d.id !== openDraftInfo.id));
+                openDraftInfo = null;
+                renderLines();
+                toast(CONST_ERROR.kasir.draftGone(error.message), "error", 8000);
+            }else if(error.network){
+                toast(CONST_ERROR.kasir.draftSaveOffline, "error", 10000);
+            }else{
+                toast(CONST_ERROR.kasir.draftSaveFailed(error.message), "error", 8000);
+            }
+
+        }finally{
+
+            savingDraft = false;
+            $("#draftSave").textContent = "Simpan Draft";
+            renderPayment();
+
+        }
+
+    }
+
+
+    /*
+     * Harga mengikuti menu saat ini (kecuali harga custom). Produk /
+     * varian yang sudah dihapus tetap memakai harga saat disimpan.
+     */
+    function repriceLines(lines){
+
+        const changed = [];
+        const missing = [];
+
+        const result = lines.map(saved => {
+
+            const l = { ...saved };
+            const label = l.nama + (l.varian ? ` (${l.varian})` : "");
+
+            if(l.custom){
+                return l;
+            }
+
+            const menu = findMenu(l.menuId);
+            const variantId = l.key.includes(":v:") ? l.key.split(":v:")[1] : null;
+            const variant = menu && variantId ? (menu.varian || []).find(v => v.id === variantId) : null;
+
+            if(!menu || (variantId ? !variant : usesVariants(menu))){
+                missing.push(label);
+                return l;
+            }
+
+            const harga = variant ? variant.harga : menu.harga;
+
+            if(harga !== l.harga){
+                changed.push(`${label} ${rupiah(l.harga)} → ${rupiah(harga)}`);
+            }
+
+            l.nama = menu.nama;
+            l.varian = variant ? variant.nama : null;
+            l.harga = harga;
+            l.hargaGrab = (variant ? variant.hargaGrab : menu.hargaGrab) || null;
+            l.minuman = Boolean(menu.minuman);
+
+            return l;
+
+        });
+
+        return { lines: result, changed, missing };
+
+    }
+
+
+    function draftTime(iso){
+        const t = App.shopTime(iso);
+        return t.iso === App.shopTime().iso ? t.jam : `${t.tanggal} ${t.jam}`;
+    }
+
+
+    function renderDraftList(){
+
+        if(drafts.length === 0){
+            $("#draftList").innerHTML = `<div class="empty">${icon("inbox")}${CONST_INFO.kasir.noDrafts}</div>`;
+            return;
+        }
+
+        /* Terbaru di atas. */
+        $("#draftList").innerHTML = [...drafts]
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            .map(d => `
+                <div class="draft-row${d.id === openDraftInfo?.id ? " current" : ""}" data-id="${escapeHtml(d.id)}">
+                    <span class="draft-title"><span class="num">${escapeHtml(d.kode)}</span> · ${draftCount(d)} item · <span class="num">${rupiah(draftTotal(d))}</span></span>
+                    <span class="draft-items">${draftTime(d.updatedAt)}${d.kasir ? " · " + escapeHtml(d.kasir) : ""} · ${escapeHtml(d.lines.map(l => `${l.qty}× ${l.nama}${l.varian ? " (" + l.varian + ")" : ""}`).join(", "))}</span>
+                    <span class="draft-actions">
+                        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-draft-delete aria-label="Hapus draft" title="Hapus draft">${icon("trash", "i-sm")}</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-draft-open>Buka</button>
+                    </span>
+                </div>`)
+            .join("");
+
+    }
+
+
+    async function openDraftList(){
+
+        renderDraftList();
+        $("#draftDialog").showModal();
+
+        /* Tampilkan salinan dulu, lalu daftar terbaru dari server. */
+        $("#draftStatus").textContent = CONST_INFO.kasir.draftsLoading;
+        const ok = await loadDrafts();
+        $("#draftStatus").textContent = ok ? "" : CONST_INFO.kasir.draftsOffline;
+        renderDraftList();
+
+    }
+
+
+    /* Buka draft ke pesanan: item bisa ditambah / dikurangi, lalu Bayar atau Simpan Draft lagi. */
+    async function openDraft(id){
+
+        const draft = drafts.find(d => d.id === id);
+
+        if(!draft || cartLocked()){
+            return;
+        }
+
+        if(draft.id === openDraftInfo?.id){
+            $("#draftDialog").close();
+            return openOrderSheet();
+        }
+
+        if(cart.size > 0){
+
+            const ok = await App.confirmDialog({
+                title: CONST_CONFIRM.kasir.replaceOrder.title,
+                message: openDraftInfo
+                    ? CONST_CONFIRM.kasir.replaceOrder.messageDraft(openDraftInfo.kode)
+                    : CONST_CONFIRM.kasir.replaceOrder.messageNew,
+                confirmText: CONST_CONFIRM.kasir.replaceOrder.confirmText
+            });
+
+            if(!ok){
+                return;
+            }
+
+        }
+
+        resetOrder();
+
+        const { lines, changed, missing } = repriceLines(draft.lines);
+
+        lines.forEach(l => cart.set(l.key, l));
+        openDraftInfo = { id: draft.id, kode: draft.kode, updatedAt: draft.updatedAt };
+
+        cartChanged();
+
+        $("#draftDialog").close();
+        openOrderSheet();
+
+        if(missing.length){
+            toast(CONST_ERROR.kasir.draftMissingProducts(draft.kode, missing.join(", ")), "error", 9000);
+        }else if(changed.length){
+            toast(CONST_SUCCESS.kasir.draftRepriced(draft.kode, changed.join(", ")), "ok", 9000);
+        }else{
+            toast(CONST_SUCCESS.kasir.draftOpened(draft.kode));
+        }
+
+    }
+
+
+    async function deleteDraft(id){
+
+        const draft = drafts.find(d => d.id === id);
+
+        if(!draft){
+            return;
+        }
+
+        const ok = await App.confirmDialog({
+            title: CONST_CONFIRM.kasir.deleteDraft.title(draft.kode),
+            message: CONST_CONFIRM.kasir.deleteDraft.message(draftCount(draft), rupiah(draftTotal(draft))) +
+                (id === openDraftInfo?.id ? CONST_CONFIRM.kasir.deleteDraft.messageOpen : ""),
+            confirmText: CONST_CONFIRM.kasir.deleteDraft.confirmText,
+            danger: true
+        });
+
+        if(!ok){
+            return;
+        }
+
+        try{
+            await api(`/api/drafts/${encodeURIComponent(id)}`, { method: "DELETE" });
+        }catch(error){
+            return toast(error.network
+                ? CONST_ERROR.kasir.draftDeleteOffline
+                : CONST_ERROR.kasir.draftDeleteFailed(error.message), "error", 10000);
+        }
+
+        setDrafts(drafts.filter(d => d.id !== id));
+
+        if(id === openDraftInfo?.id){
+            openDraftInfo = null;
+            renderLines();
+        }
+
+        renderDraftList();
+        toast(CONST_SUCCESS.kasir.draftDeleted(draft.kode));
 
     }
 
@@ -1163,7 +1496,7 @@
 
         if(!pelanggan){
             form.pelanggan.focus();
-            return toast("Isi nama pelanggan.", "error");
+            return toast(CONST_ERROR.kasir.customerRequired, "error");
         }
 
         $("#utangDialog").close();
@@ -1198,12 +1531,12 @@
 
         $("#receiptNote").textContent =
             missing.length
-                ? `Harga Grab belum diisi untuk: ${missing.map(l => l.nama + (l.varian ? " (" + l.varian + ")" : "")).join(", ")}. Nota belum bisa dicetak.`
+                ? CONST_INFO.kasir.previewGrabMissing(missing.map(l => l.nama + (l.varian ? " (" + l.varian + ")" : "")).join(", "))
             : split && !splitValid()
-                ? "Jumlah kedua metode belum pas dengan total."
+                ? CONST_INFO.kasir.previewSplitMismatch
             : usesMethod("cash") && t.change < 0
-                ? "Uang diterima belum diisi. Nomor nota dan jam mengikuti saat Bayar."
-                : "Nomor nota dan jam mengikuti saat Bayar ditekan.";
+                ? CONST_INFO.kasir.previewCashEmpty
+                : CONST_INFO.kasir.previewNote;
 
         $("#receiptDialog").showModal();
 
@@ -1293,9 +1626,9 @@
             }
 
             const ok = await App.confirmDialog({
-                title: "Kosongkan pesanan?",
-                message: "Semua produk di pesanan ini akan dihapus.",
-                confirmText: "Kosongkan",
+                title: CONST_CONFIRM.kasir.clearCart.title,
+                message: CONST_CONFIRM.kasir.clearCart.message + (openDraftInfo ? CONST_CONFIRM.kasir.clearCart.messageDraftKept(openDraftInfo.kode) : ""),
+                confirmText: CONST_CONFIRM.kasir.clearCart.confirmText,
                 danger: true
             });
 
@@ -1391,6 +1724,24 @@
         });
 
         $("#payButton").addEventListener("click", () => pay());
+        $("#draftSave").addEventListener("click", saveDraft);
+        $("#draftOpen").addEventListener("click", openDraftList);
+
+        $("#draftList").addEventListener("click", e => {
+
+            const row = e.target.closest(".draft-row");
+
+            if(!row){
+                return;
+            }
+
+            if(e.target.closest("[data-draft-open]")){
+                openDraft(row.dataset.id);
+            }else if(e.target.closest("[data-draft-delete]")){
+                deleteDraft(row.dataset.id);
+            }
+
+        });
         $("#previewReceipt").addEventListener("click", previewReceipt);
 
         $("#utangForm").addEventListener("submit", submitUtang);
@@ -1464,9 +1815,9 @@
         if(pending.length > 0){
 
             const ok = await App.confirmDialog({
-                title: "Masih ada transaksi tertunda",
-                message: `${pending.length} transaksi belum terkirim. Data tetap tersimpan di perangkat ini dan terkirim otomatis setelah login lagi.`,
-                confirmText: "Tetap keluar"
+                title: CONST_CONFIRM.kasir.logoutPending.title,
+                message: CONST_CONFIRM.kasir.logoutPending.message(pending.length),
+                confirmText: CONST_CONFIRM.kasir.logoutPending.confirmText
             });
 
             if(!ok){
@@ -1485,6 +1836,15 @@
         renderCatalog();
         cartChanged();
         syncPending();
+
+        /* Draft bisa dibuat / dibayar di perangkat lain: jumlahnya diperbarui berkala. */
+        loadDrafts();
+        setInterval(loadDrafts, 60000);
+        document.addEventListener("visibilitychange", () => {
+            if(document.visibilityState === "visible"){
+                loadDrafts();
+            }
+        });
 
     });
 
