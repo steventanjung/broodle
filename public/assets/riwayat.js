@@ -50,8 +50,8 @@
 
     const itemCount = sale => sale.items.reduce((sum, i) => sum + i.qty, 0);
 
-    /* Utang belum lunas yang tercatat di server (bukan baris lama dari Sheets): owner boleh membatalkannya dari sini. */
-    const canVoidDebt = sale => sale.utang && App.isOwner() && !sale.debtLunas && !String(sale.id).startsWith("sheet-");
+    /* Utang yang tercatat di server (bukan baris lama dari Sheets), lunas atau belum: owner boleh membatalkannya dari sini. */
+    const canVoidDebt = sale => sale.utang && App.isOwner() && !String(sale.id).startsWith("sheet-");
 
 
     /* =================================================
@@ -74,9 +74,43 @@
     }
 
 
-    async function load(refresh){
+    /*
+     * Salinan daftar per rentang (kunci = alamat tanpa ?refresh), seperti
+     * Laporan: dibuka lagi langsung tampil dari salinan, lalu diperbarui di
+     * belakang kalau sudah lebih dari FRESH_MS. "Muat ulang" selalu mengambil
+     * yang baru (juga dari Google Sheets). Salinan dibuang saat ada penjualan
+     * baru, koreksi, atau perubahan utang.
+     */
+    const FRESH_MS = 30000;
+    const cache = new Map();
+
+    let inflight = 0;
+    let latest = 0;
+
+
+    async function load(force){
+
+        force = force === true;
+
+        const key = url(false);
+        const hit = cache.get(key);
+        const ticket = ++latest;
+
+        if(hit && !force){
+
+            data = hit.data;
+            render();
+
+            /* Salinan masih baru: tidak perlu bertanya ke server. */
+            if(Date.now() - hit.at < FRESH_MS){
+                return;
+            }
+
+        }
 
         const btn = $("#riwayatRefresh");
+
+        inflight++;
         btn.disabled = true;
         btn.classList.add("is-loading");
 
@@ -86,7 +120,19 @@
 
         try{
 
-            data = await api(url(refresh === true));
+            const fresh = await api(url(force));
+
+            /* Google Sheets gagal diambil: daftar belum lengkap, jangan disimpan. */
+            if(fresh.synced){
+                cache.set(key, { data: fresh, at: Date.now() });
+            }
+
+            /* Rentang diganti selagi menunggu: yang tampil milik permintaan terbaru. */
+            if(ticket !== latest){
+                return;
+            }
+
+            data = fresh;
             render();
 
             if(!data.synced){
@@ -94,6 +140,10 @@
             }
 
         }catch(error){
+
+            if(ticket !== latest){
+                return;
+            }
 
             if(!data){
                 $("#riwayatRows").innerHTML = `<div class="empty">${icon("wifi-off")}${escapeHtml(error.message)}</div>`;
@@ -103,8 +153,10 @@
 
         }finally{
 
-            btn.disabled = false;
-            btn.classList.remove("is-loading");
+            if(--inflight === 0){
+                btn.disabled = false;
+                btn.classList.remove("is-loading");
+            }
 
         }
 
@@ -315,7 +367,7 @@
 
             $("#saleBody").innerHTML = `
                 <p class="dialog-msg">${s.utang
-                    ? `Utang nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) dibatalkan: tidak bisa dibayar lagi dan tidak dihitung di Laporan. Baris di Google Sheets tidak dihapus.`
+                    ? `Utang nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) dibatalkan: tidak bisa dibayar lagi dan tidak dihitung di Laporan. Baris di Google Sheets tidak dihapus.${s.debtLunas ? ` <b>Utang ini sudah dibayar lunas:</b> pembayarannya dianggap tidak pernah masuk, jadi dikurangkan dari uang masuk di Laporan dan dari setoran kasir yang menerimanya. Pengembalian uang ke pelanggan tidak dicatat di sini.` : ""}`
                     : `Nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) tidak dihitung lagi di Totalan dan Laporan. Baris di Google Sheets tidak dihapus.`}</p>
                 ${reasonField("Alasan pembatalan")}
                 ${authFields()}`;
@@ -539,6 +591,13 @@
                     data.sales[i] = sale;
                 }
 
+                /* Rentang lain sekarang usang; rentang yang tampil sudah memuat perubahan ini. */
+                cache.clear();
+
+                if(data.synced){
+                    cache.set(url(false), { data, at: Date.now() });
+                }
+
                 current = sale;
                 mode = "view";
                 reason = "";
@@ -736,12 +795,17 @@
         $("#saleDialog").addEventListener("close", () => { current = null; draft = null; mode = "view"; reason = ""; });
 
         /* Nota baru dari kasir: daftar ikut diperbarui saat tab dibuka lagi. */
-        App.on("sale-recorded", () => { data = null; });
+        App.on("sale-recorded", () => { cache.clear(); data = null; });
+
+        /* Utang dibayar / dibatalkan / baru terkirim: status Lunas & Batal di daftar ikut berubah. */
+        App.on("debts-changed", () => cache.clear());
+        App.on("debt-paid", () => cache.clear());
 
     }
 
 
-    App.registerView("riwayat", { onShow: load });
+    /* Jangan teruskan argumen onShow ke load(): itu bukan permintaan "muat ulang", dan akan melewati salinan di server. */
+    App.registerView("riwayat", { onShow: () => load() });
 
     App.on("ready", bind);
 

@@ -582,8 +582,9 @@
             return;
         }
 
-        /* Pembayaran utang yang diterima di rentang ini (tanggal lokal perangkat). */
+        /* Pembayaran utang yang diterima di rentang ini (tanggal lokal perangkat). Utang yang dibatalkan tidak dihitung. */
         const repaid = debtData.debts
+            .filter(d => d.status !== "dibatalkan")
             .flatMap(d => d.payments)
             .filter(p => { const day = App.shopTime(p.at).iso; return day >= from && day <= to; })
             .reduce((sum, p) => sum + p.jumlah, 0);
@@ -709,7 +710,9 @@
 
             return `
                 <tr>
-                    <td><b>${escapeHtml(sh.kasir)}</b></td>
+                    <td><b>${escapeHtml(sh.kasir)}</b>${sh.adjusted
+                        ? `<div class="small muted">Dikoreksi −${rupiah(Object.values(sh.adjusted).reduce((a, b) => a + b, 0))}: utang dibatalkan</div>`
+                        : ""}</td>
                     <td class="num">${time(sh.openedAt)} – ${sh.closedAt ? time(sh.closedAt).split(" ")[1] : `<span class="badge badge-warn">Belum ditutup</span>`}</td>
                     <td class="r num hide-sm">${rupiah(sh.modal)}</td>
                     <td class="r num"><b>${rupiah(t.cash + t.cashPay)}</b></td>

@@ -266,12 +266,16 @@ function addPayment(id, input, username){
         return { ok: false, error: CONST_ERROR.debts.methodInvalid };
     }
 
+    /* Setoran kasir yang menerima uangnya: dipakai untuk mengurangi setoran itu kalau utangnya dibatalkan. */
+    const shiftId = ID_PATTERN.test(String(input?.shiftId || "")) ? String(input.shiftId) : null;
+
     debt.payments.push({
         id: paymentId,
         at: new Date().toISOString(),
         jumlah,
         metode,
-        oleh: username
+        oleh: username,
+        ...(shiftId && { shiftId })
     });
 
     persist();
@@ -293,11 +297,6 @@ function voidDebt(id, alasan, username){
 
     if(debt.void){
         return { ok: true, debt: withTotals(debt) };
-    }
-
-    /* Utang yang sudah lunas: uangnya sudah diterima, tidak bisa dibatalkan. */
-    if(withTotals(debt).status === "lunas"){
-        return { ok: false, error: CONST_ERROR.debts.cannotVoidPaid };
     }
 
     const reason = text(alasan, 200);

@@ -325,7 +325,7 @@
 
                 const debt = await api(`/api/debts/${encodeURIComponent(current.id)}/payments`, {
                     method: "POST",
-                    body: { paymentId, jumlah, metode: payMethod }
+                    body: { paymentId, jumlah, metode: payMethod, shiftId: App.shiftId }
                 });
 
                 const payment = debt.payments.find(p => p.id === paymentId);

@@ -12,6 +12,7 @@ const fs   = require("node:fs");
 const path = require("node:path");
 
 const auth = require("./auth.js");
+const debts = require("./debts.js");
 const CONST_ERROR = require("./const/const_error.js");
 
 
@@ -145,16 +146,96 @@ function upsert(input, sessionUser){
 }
 
 
-/* Setoran yang dibuka di rentang tanggal toko (WITA), terbaru dulu. */
-function list(from, to){
+/*
+ * Utang yang dibatalkan: uangnya dianggap tidak pernah masuk, jadi
+ * pembayarannya dikurangkan dari setoran yang menerimanya. Dihitung
+ * tiap kali dibaca (angka tersimpan tidak diubah: tablet masih
+ * mengirim ulang totalnya, dan setoran yang sudah ditutup terkunci).
+ */
+const PAY_KEY = { Cash: "cashPay", QRIS: "qrisPay", "Transfer BCA": "transferPay", Transfer: "transferPay", Debit: "debitPay" };
 
-    const day = iso => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Makassar" });
+/* Setoran penerima: dari id yang dikirim tablet; pembayaran lama tanpa id dicari dari kasir + waktunya. */
+function owningShift(payment, all){
 
-    return load().shifts
-        .filter(s => { const d = day(s.openedAt); return (!from || d >= from) && (!to || d <= to); })
-        .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+    const byId = payment.shiftId && all.find(s => s.id === payment.shiftId);
+
+    if(byId){
+        return byId;
+    }
+
+    return all
+        .filter(s => s.kasir === payment.oleh && payment.at >= s.openedAt && (!s.closedAt || payment.at <= s.closedAt))
+        .sort((a, b) => b.openedAt.localeCompare(a.openedAt))[0] || null;
 
 }
 
 
-module.exports = { upsert, list };
+/* Map id setoran -> jumlah yang dikurangkan per jenis. */
+function adjustments(){
+
+    const all = load().shifts;
+    const result = new Map();
+
+    for(const debt of debts.list()){
+
+        if(!debt.void){
+            continue;
+        }
+
+        for(const payment of debt.payments){
+
+            const key = PAY_KEY[payment.metode];
+            const shift = key && owningShift(payment, all);
+
+            if(!shift){
+                continue;
+            }
+
+            const sum = result.get(shift.id) || { cashPay: 0, qrisPay: 0, transferPay: 0, debitPay: 0 };
+
+            sum[key] += payment.jumlah;
+            result.set(shift.id, sum);
+
+        }
+
+    }
+
+    return result;
+
+}
+
+
+const adjustFor = id => adjustments().get(id) || null;
+
+
+/* Setoran yang dibuka di rentang tanggal toko (WITA), terbaru dulu. Total sudah dikurangi utang yang dibatalkan. */
+function list(from, to){
+
+    const day = iso => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Makassar" });
+    const adjusted = adjustments();
+
+    return load().shifts
+        .filter(s => { const d = day(s.openedAt); return (!from || d >= from) && (!to || d <= to); })
+        .sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+        .map(s => {
+
+            const cut = adjusted.get(s.id);
+
+            if(!cut){
+                return s;
+            }
+
+            const totals = { ...s.totals };
+
+            for(const key of Object.keys(cut)){
+                totals[key] = Math.max(0, (totals[key] || 0) - cut[key]);
+            }
+
+            return { ...s, totals, adjusted: cut };
+
+        });
+
+}
+
+
+module.exports = { upsert, list, adjustFor };

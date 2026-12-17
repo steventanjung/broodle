@@ -29,11 +29,35 @@
 
     const emptyTotals = () => ({ cash: 0, qris: 0, transfer: 0, debit: 0, grab: 0, utang: 0, cashPay: 0, qrisPay: 0, transferPay: 0, debitPay: 0, count: 0 });
 
+    /*
+     * Utang yang sudah dibayar lalu dibatalkan (admin / owner): uangnya dianggap tidak
+     * pernah masuk. Server yang tahu; angkanya diambil dari jawaban server dan
+     * dikurangkan di sini, totals sendiri tidak diubah (itu yang dikirim ke server).
+     */
+    const ADJUST_KEY = "shiftAdjust";
+    let adjust = read(ADJUST_KEY, null);
+
+    const net = s => {
+
+        if(!adjust || adjust.id !== s.id){
+            return s.totals;
+        }
+
+        const t = { ...s.totals };
+
+        ["cashPay", "qrisPay", "transferPay", "debitPay"].forEach(k => {
+            t[k] = Math.max(0, (t[k] || 0) - (adjust[k] || 0));
+        });
+
+        return t;
+
+    };
+
     /* Uang yang seharusnya ada, per tempat. */
-    const drawer   = s => s.modal + s.totals.cash + s.totals.cashPay;
-    const qris     = s => s.totals.qris + s.totals.qrisPay;
-    const transfer = s => s.totals.transfer + s.totals.transferPay;
-    const debit    = s => (s.totals.debit || 0) + (s.totals.debitPay || 0);
+    const drawer   = s => s.modal + net(s).cash + net(s).cashPay;
+    const qris     = s => net(s).qris + net(s).qrisPay;
+    const transfer = s => net(s).transfer + net(s).transferPay;
+    const debit    = s => (net(s).debit || 0) + (net(s).debitPay || 0);
 
     const pad = n => String(n).padStart(2, "0");
     const clock = iso => { const d = new Date(iso); return `${pad(d.getHours())}.${pad(d.getMinutes())}`; };
@@ -71,7 +95,11 @@
 
     function flush(){
 
-        flushing ||= (async () => {
+        if(flushing){
+            return flushing;
+        }
+
+        const run = (async () => {
 
             try{
 
@@ -79,7 +107,11 @@
 
                 for(const record of Object.values(queue)){
 
-                    await api(`/api/shifts/${encodeURIComponent(record.id)}`, { method: "PUT", body: record, keepOn401: true });
+                    const saved = await api(`/api/shifts/${encodeURIComponent(record.id)}`, { method: "PUT", body: record, keepOn401: true });
+
+                    if(saved && record.id === shift?.id){
+                        setAdjust(record.id, saved.adjust);
+                    }
 
                     /* Hapus dari antrean hanya kalau isinya belum berubah selama dikirim. */
                     const latest = read(QUEUE_KEY, {});
@@ -92,13 +124,56 @@
 
             }catch(error){
                 /* Offline / sesi habis: tetap di antrean. */
-            }finally{
-                flushing = null;
             }
 
         })();
 
-        return flushing;
+        /*
+         * Dilepas setelah promise-nya tersimpan: antrean kosong selesai seketika, dan kalau
+         * dilepas di dalam fungsi di atas, flushing malah tersangkut terisi selamanya
+         * sehingga setoran tidak pernah terkirim.
+         */
+        flushing = run;
+        run.finally(() => { if(flushing === run){ flushing = null; } });
+
+        return run;
+
+    }
+
+
+    /* Simpan koreksi dari server; true kalau angkanya berubah. */
+    function setAdjust(id, value){
+
+        const next = { id, ...(value || {}) };
+
+        if(JSON.stringify(next) === JSON.stringify(adjust)){
+            return false;
+        }
+
+        adjust = next;
+        localStorage.setItem(ADJUST_KEY, JSON.stringify(adjust));
+
+        return true;
+
+    }
+
+
+    /* Tanya server koreksi terbaru untuk setoran ini (mengirim catatannya sekaligus). Offline: pakai yang terakhir. */
+    async function refreshAdjust(){
+
+        if(!isKasir() || !shift){
+            return false;
+        }
+
+        try{
+
+            const saved = await api(`/api/shifts/${encodeURIComponent(shift.id)}`, { method: "PUT", body: shift, keepOn401: true });
+
+            return saved ? setAdjust(shift.id, saved.adjust) : false;
+
+        }catch(error){
+            return false;
+        }
 
     }
 
@@ -170,7 +245,7 @@
      */
     function summaryHtml(s){
 
-        const cash = s.totals.cash + s.totals.cashPay;
+        const cash = net(s).cash + net(s).cashPay;
         const received = cash + qris(s) + transfer(s) + debit(s);
 
         return `
@@ -213,6 +288,19 @@
         $("#shiftCloseCancel").hidden = leftover;
 
         $("#shiftCloseDialog").showModal();
+
+        /* Angka yang dicocokkan kasir harus yang terbaru (utang bisa dibatalkan owner dari perangkat lain). */
+        refreshAdjust().then(changed => {
+
+            const box = $("#shiftCloseBody .shift-sum");
+
+            if(changed && box && $("#shiftCloseDialog").open){
+                const tpl = document.createElement("template");
+                tpl.innerHTML = summaryHtml(shift).trim();
+                box.replaceWith(tpl.content.firstElementChild);
+            }
+
+        });
 
     }
 
@@ -340,7 +428,15 @@
        MULAI
        ================================================= */
 
-    App.registerView("totalan", { onShow: renderTotalan });
+    App.registerView("totalan", {
+        onShow: () => {
+            renderTotalan();
+            refreshAdjust().then(changed => changed && renderTotalan());
+        }
+    });
+
+    /* Utang dibayar / dibatalkan di perangkat ini. */
+    App.on("debts-changed", () => refreshAdjust().then(changed => changed && renderTotalan()));
 
     App.on("logout-request", () => {
         if(isKasir() && isOpen()){

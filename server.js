@@ -776,7 +776,8 @@ async function handleShiftSave(req, res, user, id){
         console.log(`[setoran] ditutup: ${result.shift.kasir}, modal Rp${result.shift.modal}, ${result.shift.totals.count} transaksi`);
     }
 
-    json(res, 200, result.shift);
+    /* adjust: yang harus dikurangkan tablet dari totalnya (utang yang dibatalkan setelah dibayar). */
+    json(res, 200, { ...result.shift, adjust: shifts.adjustFor(id) });
 
 }
 

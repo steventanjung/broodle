@@ -348,7 +348,7 @@ function list({ user, setoran, from, to }){
 
     const debtById = new Map(debts.list().map(d => [d.id, d]));
 
-    /* Utang yang dibatalkan tampil sebagai nota batal; debtLunas = sudah dibayar, tidak bisa dibatalkan. */
+    /* Utang yang dibatalkan tampil sebagai nota batal; debtLunas hanya untuk peringatan di dialog batal. */
     const withVoid = s => {
         const debt = debtById.get(s.id);
         const base = s.pembayaran === "Utang" ? { ...s, debtLunas: debt?.status === "lunas" } : s;

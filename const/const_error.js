@@ -89,8 +89,7 @@
         amountInvalid: "Jumlah pembayaran harus angka lebih dari 0.",
         mustPayInFull: sisa => `Utang harus dibayar lunas sekaligus: Rp${sisa.toLocaleString("id-ID")}.`,
         methodInvalid: "Pilih metode pembayaran: Cash, QRIS, Transfer BCA, atau Debit.",
-        reasonRequired: "Tulis alasan pembatalan.",
-        cannotVoidPaid: "Utang yang sudah lunas tidak bisa dibatalkan."
+        reasonRequired: "Tulis alasan pembatalan."
     },
 
     /* sales.js: koreksi nota (Riwayat) */
