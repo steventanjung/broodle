@@ -295,13 +295,18 @@ function voidDebt(id, alasan, username){
         return { ok: true, debt: withTotals(debt) };
     }
 
+    /* Utang yang sudah lunas: uangnya sudah diterima, tidak bisa dibatalkan. */
+    if(withTotals(debt).status === "lunas"){
+        return { ok: false, error: CONST_ERROR.debts.cannotVoidPaid };
+    }
+
     const reason = text(alasan, 200);
 
     if(!reason){
         return { ok: false, error: CONST_ERROR.debts.reasonRequired };
     }
 
-    debt.void = { at: new Date().toISOString(), oleh: username, alasan: reason };
+    debt.void ={ at: new Date().toISOString(), oleh: username, alasan: reason };
 
     persist();
 

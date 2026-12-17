@@ -50,6 +50,9 @@
 
     const itemCount = sale => sale.items.reduce((sum, i) => sum + i.qty, 0);
 
+    /* Utang belum lunas yang tercatat di server (bukan baris lama dari Sheets): owner boleh membatalkannya dari sini. */
+    const canVoidDebt = sale => sale.utang && App.isOwner() && !sale.debtLunas && !String(sale.id).startsWith("sheet-");
+
 
     /* =================================================
        DATA
@@ -289,6 +292,7 @@
 
             if(s.readonly && s.status === "aktif"){
                 $("#saleFoot").innerHTML = `<span class="small muted" style="align-self:center">${s.utang ? CONST_INFO.riwayat.debtSaleNote : CONST_INFO.riwayat.legacySaleNote}</span>
+                    ${canVoidDebt(s) ? `<button type="button" class="btn btn-solid-danger" data-sale="cancel">${icon("ban", "i-sm")}Batalkan utang</button>` : ""}
                     <button type="button" class="btn" data-close>Tutup</button>`;
                 return;
             }
@@ -310,7 +314,9 @@
         if(mode === "cancel"){
 
             $("#saleBody").innerHTML = `
-                <p class="dialog-msg">Nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) tidak dihitung lagi di Totalan dan Laporan. Baris di Google Sheets tidak dihapus.</p>
+                <p class="dialog-msg">${s.utang
+                    ? `Utang nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) dibatalkan: tidak bisa dibayar lagi dan tidak dihitung di Laporan. Baris di Google Sheets tidak dihapus.`
+                    : `Nota <b>${escapeHtml(s.nota)}</b> (${rupiah(s.total)}) tidak dihitung lagi di Totalan dan Laporan. Baris di Google Sheets tidak dihapus.`}</p>
                 ${reasonField("Alasan pembatalan")}
                 ${authFields()}`;
 
@@ -509,10 +515,23 @@
 
             try{
 
-                const sale = await api(`/api/sales/${encodeURIComponent(current.id)}/${cancelling ? "cancel" : "edit"}`, {
-                    method: "POST",
-                    body
-                });
+                /* Nota utang dibatalkan lewat catatan utangnya (sama dengan tab Utang), bukan lewat koreksi nota. */
+                const voidingDebt = cancelling && before.utang;
+
+                const result = await api(
+                    voidingDebt
+                        ? `/api/debts/${encodeURIComponent(before.id)}/void`
+                        : `/api/sales/${encodeURIComponent(before.id)}/${cancelling ? "cancel" : "edit"}`,
+                    { method: "POST", body }
+                );
+
+                const sale = voidingDebt
+                    ? { ...before, status: "batal", cancelledAt: result.void.at, cancelledBy: result.void.oleh, cancelReason: result.void.alasan }
+                    : result;
+
+                if(voidingDebt){
+                    App.emit("debts-changed");
+                }
 
                 const i = data.sales.findIndex(s => s.id === sale.id);
 

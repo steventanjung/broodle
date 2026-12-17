@@ -346,12 +346,14 @@ function list({ user, setoran, from, to }){
 
     });
 
-    const voided = voidedDebts();
+    const debtById = new Map(debts.list().map(d => [d.id, d]));
 
-    /* Utang yang dibatalkan di tab Utang tampil sebagai nota batal. */
+    /* Utang yang dibatalkan tampil sebagai nota batal; debtLunas = sudah dibayar, tidak bisa dibatalkan. */
     const withVoid = s => {
-        const v = voided.get(s.id);
-        return v ? { ...s, status: "batal", cancelledAt: v.at, cancelledBy: v.oleh, cancelReason: v.alasan } : s;
+        const debt = debtById.get(s.id);
+        const base = s.pembayaran === "Utang" ? { ...s, debtLunas: debt?.status === "lunas" } : s;
+        const v = debt?.void;
+        return v ? { ...base, status: "batal", cancelledAt: v.at, cancelledBy: v.oleh, cancelReason: v.alasan } : base;
     };
 
     return sales
